@@ -758,16 +758,20 @@ class AppManager {
       }
     });
 
-    this.renderAvatarPickers();
-    this.renderThemeSelector();
-    this.updateVIPState();
+    try {
+      this.renderAvatarPickers();
+      this.renderThemeSelector();
+      this.updateVIPState();
+    } catch (err) {
+      console.warn('Başlangıç arayüz kurulumu uyarısı:', err);
+    }
     this.setupUIEventListeners();
     this.setupMultiplayerListeners();
     this.syncAudioUI();
 
     // Auto-connect WebSocket in background if server is running
     networkManager.connect().then(() => {
-      if (this.currentUser?.token) networkManager.identifyUser(this.currentUser.token);
+      if (this.currentUser?.token) networkManager.identifyUser(this.currentUser?.token);
     }).catch(() => {});
 
     // Validate active session & sync admin-granted AI access from server
@@ -1580,7 +1584,7 @@ class AppManager {
       if (event === 'connection_status') {
         this.updateServerStatusBadge(data.error);
         if (data.status === 'connected' && this.currentUser?.token) {
-          networkManager.identifyUser(this.currentUser.token);
+          networkManager.identifyUser(this.currentUser?.token);
         }
       } else if (event === 'ai_access_updated') {
         if (data.email && this.currentUser?.email?.toLowerCase() === data.email.toLowerCase()) {
@@ -2899,6 +2903,7 @@ class AppManager {
     arrangeHandTilesOnIstaka(player.hand, true);
     this.setSelectedTile(-1);
     this.renderMyOkeyIstaka(-1, true);
+    this.renderMobileHandDock();
     soundFx.playOkeyTileSlide();
     soundFx.playOkeyStoneClack(0.8);
     if (withLog) this.appendLog('📐 Taşlar serilere ve perlere göre düzenli olarak dizildi.');
@@ -3037,6 +3042,7 @@ class AppManager {
 
     this.setSelectedTile(-1);
     this.renderMyOkeyIstaka(-1, true);
+    this.renderMobileHandDock();
     soundFx.playOkeyTileSlide();
     if (withLog) this.updateAIAdvisor();
     if (withLog) this.appendLog('👥 Taşlar sayılara ve çiftlere göre aralıklı dizildi.');
@@ -3848,7 +3854,7 @@ class AppManager {
   }
 
   hasAIAccess() {
-    return Boolean(this.currentUser && (this.isAdminUser() || this.currentUser.aiAccess === true));
+    return Boolean(this.currentUser && (this.isAdminUser() || this.currentUser?.aiAccess === true));
   }
 
   isVIPUser() {
@@ -3872,12 +3878,12 @@ class AppManager {
         this.dom.btnProfile.style.color = 'var(--accent-gold)';
       } else if (hasAI) {
         if (this.dom.profileIcon) this.dom.profileIcon.textContent = '🤖';
-        if (this.dom.profileLabel) this.dom.profileLabel.textContent = this.currentUser.name || 'Oyuncu';
+        if (this.dom.profileLabel) this.dom.profileLabel.textContent = this.currentUser?.name || 'Oyuncu';
         this.dom.btnProfile.style.borderColor = '#10b981';
         this.dom.btnProfile.style.color = '#34d399';
-      } else if (canSort) {
+      } else if (this.currentUser) {
         if (this.dom.profileIcon) this.dom.profileIcon.textContent = '👤';
-        if (this.dom.profileLabel) this.dom.profileLabel.textContent = this.currentUser.name || 'Oyuncu';
+        if (this.dom.profileLabel) this.dom.profileLabel.textContent = this.currentUser?.name || 'Oyuncu';
         this.dom.btnProfile.style.borderColor = '';
         this.dom.btnProfile.style.color = '';
       } else {
@@ -3897,9 +3903,7 @@ class AppManager {
       this.dom.btnToggleAI.style.display = hasAI ? 'inline-flex' : 'none';
       this.dom.btnToggleAI.classList.toggle('active', hasAI && this.aiEnabled);
     }
-    if (this.dom.aiCoachPanel) {
-      this.dom.aiCoachPanel.style.display = hasAI && this.aiEnabled ? 'block' : 'none';
-    }
+    this.syncAiCoachVisibility();
     if (this.dom.btnAISort) {
       const isOkeyType = this.currentGameType === 'OKEY' || this.currentGameType === 'OKEY101';
       this.dom.btnAISort.style.display = hasAI && isOkeyType ? 'inline-flex' : 'none';
@@ -3955,8 +3959,8 @@ class AppManager {
       this.dom.authFormsContainer.classList.add('hidden');
       const isAdmin = this.isAdminUser();
       const hasAI = this.hasAIAccess();
-      if (this.dom.authUserName) this.dom.authUserName.textContent = this.currentUser.name || 'Oyuncu';
-      if (this.dom.authUserEmailDisplay) this.dom.authUserEmailDisplay.textContent = this.currentUser.email || '';
+      if (this.dom.authUserName) this.dom.authUserName.textContent = this.currentUser?.name || 'Oyuncu';
+      if (this.dom.authUserEmailDisplay) this.dom.authUserEmailDisplay.textContent = this.currentUser?.email || '';
       if (this.dom.authAvatarIcon) this.dom.authAvatarIcon.textContent = isAdmin ? '👑' : hasAI ? '🤖' : '👤';
       if (this.dom.authVipBadge) this.dom.authVipBadge.style.display = isAdmin ? 'inline-block' : 'none';
       if (this.dom.authAiGrantedBadge) this.dom.authAiGrantedBadge.style.display = !isAdmin && hasAI ? 'inline-block' : 'none';

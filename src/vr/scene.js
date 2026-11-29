@@ -2912,7 +2912,7 @@ export class VRCardScene {
           return true;
         }
       }
-      if (this.cayciAvatar) {
+      if (this.cayciAvatar && !this.isMRActive) {
         const cayciHits = raycaster.intersectObject(this.cayciAvatar, true);
         if (cayciHits.length > 0) {
           if (controller) this.triggerHaptic(controller, 0.5, 30);
@@ -2975,7 +2975,7 @@ export class VRCardScene {
     }
 
     // Walking Çaycı Hüseyin interaction (click/laser on him to order fresh tea!)
-    if (this.cayciAvatar) {
+    if (this.cayciAvatar && !this.isMRActive) {
       const cayciHits = raycaster.intersectObject(this.cayciAvatar, true);
       if (cayciHits.length > 0) {
         if (controller) this.triggerHaptic(controller, 0.5, 30);

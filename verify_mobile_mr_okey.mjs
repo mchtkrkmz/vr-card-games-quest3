@@ -77,8 +77,16 @@ assert(html.includes('id="btn-collapse-ai"'), 'AI collapse button missing in ind
 
 const mainJs = fs.readFileSync(path.join(ROOT, 'src/main.js'), 'utf8');
 assert(/canAutoSort\(\)\s*\{\s*return true;\s*\}/.test(mainJs), 'canAutoSort() must return true for all players');
+assert(mainJs.includes('else if (this.currentUser)'), 'updateVIPState must check this.currentUser instead of canSort');
+assert(!/this\.currentUser\.[a-zA-Z]+\b(?!\s*=[^=])/.test(mainJs), 'All this.currentUser property reads in src/main.js must use safe optional chaining ?.');
 assert(mainJs.includes('sortHandTilesByNumber'), 'sortHandTilesByNumber missing in src/main.js');
 assert(mainJs.includes('if (this.isMobileHandMode())'), 'Mobile action-panel guard missing in src/main.js');
+
+// Verify every DOM element referenced by getElementById in src/main.js exists in index.html
+const domIds = [...mainJs.matchAll(/document\.getElementById\('([^']+)'\)/g)].map((m) => m[1]);
+for (const id of domIds) {
+  assert(html.includes(`id="${id}"`), `DOM id="${id}" referenced in src/main.js is missing in index.html`);
+}
 
 console.log('4. Verifying WebXR Mixed Reality (Passthrough) & 3D scene structure...');
 const sceneJs = fs.readFileSync(path.join(ROOT, 'src/vr/scene.js'), 'utf8');
