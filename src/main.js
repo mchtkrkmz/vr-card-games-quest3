@@ -16,6 +16,7 @@ import {
   assignRawIstakaSlots,
   createPhotoDemoHand,
   moveTileToIstakaSlot,
+  sortHandTilesByNumber,
   syncHandIstakaSlots,
   ISTAKA_SLOTS_PER_TIER,
 } from './engine/okey/tiles.js';
@@ -97,8 +98,13 @@ class AppManager {
       btnToggleAI: document.getElementById('btn-toggle-ai'),
       aiToggleLabel: document.getElementById('ai-toggle-label'),
       aiCoachPanel: document.getElementById('ai-coach-panel'),
+      aiCoachMiniPill: document.getElementById('ai-coach-mini-pill'),
+      btnCollapseAI: document.getElementById('btn-collapse-ai'),
       aiCoachContent: document.getElementById('ai-coach-content'),
       btnApplyAI: document.getElementById('btn-apply-ai'),
+      btnEnterMR: document.getElementById('btn-enter-mr'),
+      btnEnterVR: document.getElementById('btn-enter-vr'),
+      btnCloseLog: document.getElementById('btn-close-log'),
       btnNewHand: document.getElementById('btn-new-hand'),
       btnScoreboard: document.getElementById('btn-scoreboard'),
       btnLeaveGame: document.getElementById('btn-leave-game'),
@@ -125,8 +131,10 @@ class AppManager {
       btnSortRuns: document.getElementById('btn-sort-runs'),
       btnSortPairs: document.getElementById('btn-sort-pairs'),
       btnSortColor: document.getElementById('btn-sort-color'),
+      btnSortNumber: document.getElementById('btn-sort-number'),
       btnPhotoDemo: document.getElementById('btn-photo-demo'),
       mobileHandDock: document.getElementById('mobile-hand-dock'),
+      mobileInfoStrip: document.getElementById('mobile-info-strip'),
       mobileHandToolbar: document.getElementById('mobile-hand-toolbar'),
       mobileCardsTray: document.getElementById('mobile-cards-tray'),
       mobileIstakaTray: document.getElementById('mobile-istaka-tray'),
@@ -218,6 +226,9 @@ class AppManager {
 
     this.currentUser = userDb.getActiveSession();
     this.aiEnabled = this.hasAIAccess();
+    this.autoSortOkeyOnDraw = true;
+    this.okeySortMode = 'RUNS';
+    this.mobileAiCollapsed = true;
 
     this.selectedTileIndex = -1;
     this.selectedCardId = null;
@@ -286,6 +297,7 @@ class AppManager {
   syncMobileHandMode() {
     const active = this.isMobileHandMode();
     this.scene?.setMobileHandDockActive?.(active);
+    this.syncAiCoachVisibility();
     this.renderMobileHandDock();
   }
 
@@ -317,6 +329,68 @@ class AppManager {
 
     const prevCardScroll = this.dom.mobileCardsTray?.scrollLeft || 0;
     const prevIstakaScroll = this.dom.mobileIstakaTray?.scrollLeft || 0;
+
+    // 0. Detailed Non-Blocking Mobile Info Strip (Gösterge, Okey, Deste, Yandan Taş / Koz)
+    const infoStrip = this.dom.mobileInfoStrip;
+    if (infoStrip) {
+      infoStrip.innerHTML = '';
+      if (isOkeyType) {
+        const toneFor = (tile) => {
+          const k = String(tile?.colorKey || '').toUpperCase();
+          return k === 'RED' ? 'red' : k === 'BLUE' ? 'blue' : k === 'BLACK' ? 'black' : 'gold';
+        };
+        const gosterge = this.gameEngine.gostergeTile;
+        const okeyInfo = this.gameEngine.okeyTileInfo;
+        const stackCount = Array.isArray(this.gameEngine.drawStack) ? this.gameEngine.drawStack.length : 0;
+        const leftSeat = this.getLeftEngineSeat();
+        const leftPile = this.gameEngine.discardPiles?.[leftSeat] || [];
+        const leftTop = leftPile.length > 0 ? leftPile[leftPile.length - 1] : null;
+
+        if (gosterge) {
+          const b = document.createElement('span');
+          b.className = 'm-info-badge';
+          b.innerHTML = `<span>Gösterge</span><span class="m-mini-stone ${toneFor(gosterge)}">${gosterge.number}</span>`;
+          infoStrip.appendChild(b);
+        }
+        if (okeyInfo) {
+          const b = document.createElement('span');
+          b.className = 'm-info-badge okey';
+          b.innerHTML = `<span>★ Okey</span><span class="m-mini-stone ${toneFor(okeyInfo)}">${okeyInfo.number}</span>`;
+          infoStrip.appendChild(b);
+        }
+        const stackBadge = document.createElement('span');
+        stackBadge.className = 'm-info-badge';
+        stackBadge.textContent = `🎲 Deste: ${stackCount}`;
+        infoStrip.appendChild(stackBadge);
+
+        if (leftTop) {
+          const canTakeLeft = isMyTurn && this.gameEngine.turnPhase === 'DRAW';
+          const b = document.createElement(canTakeLeft ? 'button' : 'span');
+          if (canTakeLeft) b.type = 'button';
+          b.className = `m-info-badge${canTakeLeft ? ' actionable' : ''}`;
+          b.innerHTML = `<span>${canTakeLeft ? '📥 Yandan Al' : 'Sol'}</span><span class="m-mini-stone ${toneFor(leftTop)}">${leftTop.isFakeOkey ? '★' : leftTop.number}</span>`;
+          if (canTakeLeft) {
+            b.addEventListener('click', (e) => {
+              e.stopPropagation();
+              soundFx.playButtonClick();
+              this.dispatchOkeyDrawDiscard();
+            });
+          }
+          infoStrip.appendChild(b);
+        }
+
+        if (this.currentGameType === 'OKEY101' && myPlayer && this.gameEngine.calculateHandPerPoints) {
+          const pts = this.gameEngine.calculateHandPerPoints(myPlayer)?.totalPoints || 0;
+          const b = document.createElement('span');
+          b.className = `m-info-badge${myPlayer.hasOpened || pts >= 101 ? ' okey' : ''}`;
+          b.textContent = myPlayer.hasOpened ? `🔓 Açık (${myPlayer.totalPenalty || 0} Ceza)` : `📊 Per: ${pts}/101`;
+          infoStrip.appendChild(b);
+        }
+        infoStrip.style.display = 'flex';
+      } else {
+        infoStrip.style.display = 'none';
+      }
+    }
 
     // 1. Build compact mobile dock toolbar
     const toolbar = this.dom.mobileHandToolbar;
@@ -441,9 +515,19 @@ class AppManager {
         }
 
         if (canSort) {
-          addToolBtn('📐 Seri', '', () => this.sortHandRuns());
-          addToolBtn('👥 Çift', '', () => this.sortHandPairs());
-          addToolBtn('🎨 Renk', '', () => this.sortHandByColor());
+          addToolBtn('📐 Seri', this.okeySortMode === 'RUNS' ? 'primary' : '', () => this.sortHandRuns());
+          addToolBtn('👥 Çift', this.okeySortMode === 'PAIRS' ? 'primary' : '', () => this.sortHandPairs());
+          addToolBtn('🎨 Renk', this.okeySortMode === 'COLOR' ? 'primary' : '', () => this.sortHandByColor());
+          addToolBtn('🔢 1-13', this.okeySortMode === 'NUMBER' ? 'primary' : '', () => this.sortHandByNumber());
+          addToolBtn(
+            this.autoSortOkeyOnDraw ? '🔁 Oto: Açık' : '⏸ Oto: Kapalı',
+            this.autoSortOkeyOnDraw ? 'primary' : '',
+            () => {
+              this.autoSortOkeyOnDraw = !this.autoSortOkeyOnDraw;
+              if (this.autoSortOkeyOnDraw) this.applyActiveOkeySort(false);
+              else this.renderMobileHandDock();
+            }
+          );
         }
         if (hasAI) {
           addToolBtn('🧠 AI Diz', 'ai', () => this.sortHandAI());
@@ -618,7 +702,7 @@ class AppManager {
               ${isPenaltyWarn ? '<span class="m-tile-penalty-badge">CEZA</span>' : isInPer ? '<span class="m-tile-per-dot" title="Hazır Per"></span>' : ''}
               ${isMeldable ? `<span class="m-tile-meld-badge">${meldActionLabel}</span>` : ''}
               <span class="m-tile-num">${tile.isFakeOkey ? '★' : tile.number}</span>
-              <span class="m-tile-dot"></span>
+              <span class="m-tile-dimple" aria-hidden="true"></span>
             `;
             tileBtn.addEventListener('click', (e) => {
               e.stopPropagation();
@@ -990,8 +1074,43 @@ class AppManager {
       this.aiEnabled = !this.aiEnabled;
       this.dom.btnToggleAI.classList.toggle('active', this.aiEnabled);
       this.dom.aiToggleLabel.textContent = this.aiEnabled ? 'AI Asistan' : 'AI Kapalı';
-      if (this.dom.aiCoachPanel) this.dom.aiCoachPanel.style.display = this.aiEnabled ? 'block' : 'none';
+      this.syncAiCoachVisibility();
       this.updateAIAdvisor();
+    });
+
+    this.dom.btnCollapseAI?.addEventListener('click', () => {
+      soundFx.playButtonClick();
+      this.mobileAiCollapsed = true;
+      this.syncAiCoachVisibility();
+    });
+
+    this.dom.aiCoachMiniPill?.addEventListener('click', () => {
+      soundFx.playButtonClick();
+      this.mobileAiCollapsed = false;
+      this.syncAiCoachVisibility();
+    });
+
+    this.dom.btnCloseLog?.addEventListener('click', () => {
+      soundFx.playButtonClick();
+      this.dom.gameLogBox?.classList.remove('mobile-open');
+    });
+
+    this.dom.btnEnterMR?.addEventListener('click', async () => {
+      soundFx.playButtonClick();
+      if (!this.scene?.enterXRSession) return;
+      const res = await this.scene.enterXRSession('immersive-ar');
+      if (!res?.ok) {
+        alert(res?.message || 'Mixed Reality (Passthrough) bu tarayıcıda desteklenmiyor. Meta Quest 3 tarayıcısından HTTPS ile bağlanın.');
+      }
+    });
+
+    this.dom.btnEnterVR?.addEventListener('click', async () => {
+      soundFx.playButtonClick();
+      if (!this.scene?.enterXRSession) return;
+      const res = await this.scene.enterXRSession('immersive-vr');
+      if (!res?.ok) {
+        alert(res?.message || 'WebXR VR modu bu tarayıcıda desteklenmiyor. Meta Quest 3 veya PC VR başlık tarayıcısından HTTPS ile bağlanın.');
+      }
     });
 
     this.dom.btnApplyAI?.addEventListener('click', () => {
@@ -1024,6 +1143,10 @@ class AppManager {
     this.dom.btnSortColor?.addEventListener('click', () => {
       soundFx.playButtonClick();
       this.sortHandByColor();
+    });
+    this.dom.btnSortNumber?.addEventListener('click', () => {
+      soundFx.playButtonClick();
+      this.sortHandByNumber();
     });
     this.dom.btnPhotoDemo?.addEventListener('click', () => {
       soundFx.playButtonClick();
@@ -1611,11 +1734,20 @@ class AppManager {
 
     this.gameEngine.applySnapshot(snapshot);
 
-    // Preserve guest's manual Istaka slot positions!
+    // Preserve guest's manual Istaka slot positions, or sort cleanly on fresh deal!
     if (this.currentGameType === 'OKEY' || this.currentGameType === 'OKEY101') {
       const myPlayer = this.getMyPlayer();
       if (myPlayer) {
-        syncHandIstakaSlots(myPlayer.hand, prevMyHand);
+        if (evt?.type === 'deal_complete') {
+          this.autoSortOkeyOnDraw = true;
+          this.okeySortMode = 'RUNS';
+          arrangeHandTilesOnIstaka(myPlayer.hand, true);
+        } else {
+          syncHandIstakaSlots(myPlayer.hand, prevMyHand);
+          if (evt?.type === 'tile_drawn' && evt?.playerIndex === this.getMySeat() && this.autoSortOkeyOnDraw) {
+            this.applyActiveOkeySort(false);
+          }
+        }
       }
     }
 
@@ -2123,6 +2255,23 @@ class AppManager {
     return highlights;
   }
 
+  syncAiCoachVisibility() {
+    const show = this.hasAIAccess() && this.aiEnabled && Boolean(this.gameEngine);
+    const isMob = this.isMobileHandMode();
+    if (!show) {
+      if (this.dom.aiCoachPanel) this.dom.aiCoachPanel.style.display = 'none';
+      if (this.dom.aiCoachMiniPill) this.dom.aiCoachMiniPill.style.display = 'none';
+      return;
+    }
+    if (isMob && this.mobileAiCollapsed) {
+      if (this.dom.aiCoachPanel) this.dom.aiCoachPanel.style.display = 'none';
+      if (this.dom.aiCoachMiniPill) this.dom.aiCoachMiniPill.style.display = 'inline-flex';
+    } else {
+      if (this.dom.aiCoachPanel) this.dom.aiCoachPanel.style.display = 'block';
+      if (this.dom.aiCoachMiniPill) this.dom.aiCoachMiniPill.style.display = 'none';
+    }
+  }
+
   // --- ADMIN / AUTHORIZED AI ADVISOR (Strictly mchtkrkmz@gmail.com or admin-granted member) ---
   updateAIAdvisor() {
     const mySeat = this.getMySeat();
@@ -2130,7 +2279,7 @@ class AppManager {
 
     if (!this.hasAIAccess() || !this.aiEnabled || !this.gameEngine) {
       this.currentAdvice = null;
-      if (this.dom.aiCoachPanel) this.dom.aiCoachPanel.style.display = 'none';
+      this.syncAiCoachVisibility();
       if (this.scene && myPlayer) {
         if (this.currentGameType === 'OKEY' || this.currentGameType === 'OKEY101') {
           this.renderMyOkeyIstaka(-1, this.canAutoSort());
@@ -2149,7 +2298,7 @@ class AppManager {
       return;
     }
 
-    if (this.dom.aiCoachPanel) this.dom.aiCoachPanel.style.display = 'block';
+    this.syncAiCoachVisibility();
 
     let advice = null;
     if (this.currentGameType === 'OKEY' || this.currentGameType === 'OKEY101') {
@@ -2280,9 +2429,12 @@ class AppManager {
       this.appendLog(data.message);
     } else if (event === 'deal_complete') {
       this.clearPlayedFeed();
+      this.autoSortOkeyOnDraw = true;
+      this.okeySortMode = 'RUNS';
+      if (myPlayer?.hand) arrangeHandTilesOnIstaka(myPlayer.hand, true);
       const okey = data.okeyInfo;
       this.dom.hudTrump.innerHTML = `<span style="color:${okey.colorHex}">★ ${okey.colorName} ${okey.number}</span>`;
-      this.renderMyOkeyIstaka(-1, this.canAutoSort());
+      this.renderMyOkeyIstaka(-1, true);
       this.scene.renderOpponentIstakas(this.toVisualArray(this.gameEngine.players));
       this.scene.renderCenterOkeyStack(data.drawStackCount, data.gosterge);
       this.renderOkeyDiscardsHelper();
@@ -2297,7 +2449,11 @@ class AppManager {
       this.syncHostStateToGuests({ type: 'deal_complete' });
     } else if (event === 'tile_drawn') {
       soundFx.playOkeyTileSlide();
-      this.renderMyOkeyIstaka(-1, this.canAutoSort());
+      if (data.playerIndex === mySeat && this.autoSortOkeyOnDraw) {
+        this.applyActiveOkeySort(false);
+      } else {
+        this.renderMyOkeyIstaka(-1, false);
+      }
       this.scene.renderOpponentIstakas(this.toVisualArray(this.gameEngine.players));
       this.scene.renderCenterOkeyStack(this.gameEngine.drawStack.length, this.gameEngine.gostergeTile);
       this.renderOkeyDiscardsHelper();
@@ -2419,7 +2575,9 @@ class AppManager {
       this.dom.actionButtonsContainer.appendChild(openHandBtn);
     }
 
-    if (this.dom.actionButtonsContainer.children.length > 0) {
+    if (this.isMobileHandMode()) {
+      this.hideActionPanel();
+    } else if (this.dom.actionButtonsContainer.children.length > 0) {
       this.dom.actionPanel.classList.add('show');
     }
 
@@ -2484,7 +2642,9 @@ class AppManager {
       this.dom.actionButtonsContainer.appendChild(sortRunsBtn);
     }
 
-    if (this.dom.actionButtonsContainer.children.length > 0) {
+    if (this.isMobileHandMode()) {
+      this.hideActionPanel();
+    } else if (this.dom.actionButtonsContainer.children.length > 0) {
       this.dom.actionPanel.classList.add('show');
     } else {
       this.dom.actionPanel.classList.remove('show');
@@ -2549,9 +2709,12 @@ class AppManager {
       this.appendLog(data.message);
     } else if (event === 'deal_complete') {
       this.clearPlayedFeed();
+      this.autoSortOkeyOnDraw = true;
+      this.okeySortMode = 'RUNS';
+      if (myPlayer?.hand) arrangeHandTilesOnIstaka(myPlayer.hand, true);
       const okey = data.okeyInfo;
       this.dom.hudTrump.innerHTML = `<span style="color:${okey.colorHex}">★ ${okey.colorName} ${okey.number}</span>`;
-      this.renderMyOkeyIstaka(-1, this.canAutoSort());
+      this.renderMyOkeyIstaka(-1, true);
       this.scene.renderOpponentIstakas(this.toVisualArray(this.gameEngine.players));
       this.scene.renderCenterOkeyStack(data.drawStackCount, data.gosterge);
       this.renderOkeyDiscardsHelper();
@@ -2564,7 +2727,11 @@ class AppManager {
       this.syncHostStateToGuests({ type: 'deal_complete' });
     } else if (event === 'tile_drawn') {
       soundFx.playOkeyTileSlide();
-      this.renderMyOkeyIstaka(-1, this.canAutoSort());
+      if (data.playerIndex === mySeat && this.autoSortOkeyOnDraw) {
+        this.applyActiveOkeySort(false);
+      } else {
+        this.renderMyOkeyIstaka(-1, false);
+      }
       this.scene.renderOpponentIstakas(this.toVisualArray(this.gameEngine.players));
       this.scene.renderCenterOkeyStack(this.gameEngine.drawStack.length, this.gameEngine.gostergeTile);
       this.renderOkeyDiscardsHelper();
@@ -2652,7 +2819,11 @@ class AppManager {
       this.dom.actionButtonsContainer.appendChild(drawDiscardBtn);
     }
 
-    this.dom.actionPanel.classList.add('show');
+    if (this.isMobileHandMode()) {
+      this.hideActionPanel();
+    } else {
+      this.dom.actionPanel.classList.add('show');
+    }
 
     this.scene.showOkeyDrawButtonsInVR(
       canDrawDiscard,
@@ -2713,23 +2884,32 @@ class AppManager {
     this.updateAIAdvisor();
   }
 
-  sortHandRuns() {
+  applyActiveOkeySort(withLog = false) {
+    if (this.okeySortMode === 'PAIRS') this.sortHandPairs(withLog);
+    else if (this.okeySortMode === 'COLOR') this.sortHandByColor(withLog);
+    else if (this.okeySortMode === 'NUMBER') this.sortHandByNumber(withLog);
+    else this.sortHandRuns(withLog);
+  }
+
+  sortHandRuns(withLog = true) {
     if (!this.canAutoSort()) return;
     const player = this.getMyPlayer();
     if (!player) return;
+    this.okeySortMode = 'RUNS';
     arrangeHandTilesOnIstaka(player.hand, true);
     this.setSelectedTile(-1);
     this.renderMyOkeyIstaka(-1, true);
     soundFx.playOkeyTileSlide();
     soundFx.playOkeyStoneClack(0.8);
-    this.updateAIAdvisor();
-    this.appendLog('📐 Taşlar serilere ve perlere göre düzenli olarak dizildi.');
+    if (withLog) this.appendLog('📐 Taşlar serilere ve perlere göre düzenli olarak dizildi.');
+    if (withLog) this.updateAIAdvisor();
   }
 
-  sortHandByColor() {
+  sortHandByColor(withLog = true) {
     if (!this.canAutoSort()) return;
     const player = this.getMyPlayer();
     if (!player || !Array.isArray(player.hand) || player.hand.length === 0) return;
+    this.okeySortMode = 'COLOR';
 
     const colorOrder = { RED: 0, BLACK: 1, BLUE: 2, YELLOW: 3, FAKE: 4 };
     player.hand.sort((a, b) => {
@@ -2780,13 +2960,28 @@ class AppManager {
     soundFx.playOkeyTileSlide();
     soundFx.playOkeyStoneClack(0.8);
     this.renderMobileHandDock();
-    this.appendLog('🎨 Taşlar renk ve sayı sırasına göre dizildi.');
+    if (withLog) this.appendLog('🎨 Taşlar renk ve sayı sırasına göre dizildi.');
   }
 
-  sortHandPairs() {
+  sortHandByNumber(withLog = true) {
+    if (!this.canAutoSort()) return;
+    const player = this.getMyPlayer();
+    if (!player || !Array.isArray(player.hand) || player.hand.length === 0) return;
+    this.okeySortMode = 'NUMBER';
+    sortHandTilesByNumber(player.hand);
+    this.setSelectedTile(-1);
+    this.renderMyOkeyIstaka(-1, false);
+    soundFx.playOkeyTileSlide();
+    soundFx.playOkeyStoneClack(0.8);
+    this.renderMobileHandDock();
+    if (withLog) this.appendLog('🔢 Taşlar 1-13 sayı sırasına göre dizildi.');
+  }
+
+  sortHandPairs(withLog = true) {
     if (!this.canAutoSort()) return;
     const player = this.getMyPlayer();
     if (!player) return;
+    this.okeySortMode = 'PAIRS';
     player.hand.sort((a, b) => {
       if (a.isRealOkey) return -1;
       if (b.isRealOkey) return 1;
@@ -2843,8 +3038,8 @@ class AppManager {
     this.setSelectedTile(-1);
     this.renderMyOkeyIstaka(-1, true);
     soundFx.playOkeyTileSlide();
-    this.updateAIAdvisor();
-    this.appendLog('👥 Taşlar sayılara ve çiftlere göre aralıklı dizildi.');
+    if (withLog) this.updateAIAdvisor();
+    if (withLog) this.appendLog('👥 Taşlar sayılara ve çiftlere göre aralıklı dizildi.');
   }
 
   handleTileDropToSlot(draggedTile, targetTier, targetSlot) {
@@ -2855,8 +3050,9 @@ class AppManager {
 
     const moved = moveTileToIstakaSlot(player.hand, tileObj.id, targetTier, targetSlot);
     if (moved) {
+      this.autoSortOkeyOnDraw = false;
       this.setSelectedTile(-1);
-      this.renderMyOkeyIstaka(-1, this.canAutoSort());
+      this.renderMyOkeyIstaka(-1, false);
       soundFx.playOkeyTileSlide();
       soundFx.playOkeyStoneClack(0.7);
       this.hideActionPanel();
@@ -2916,8 +3112,9 @@ class AppManager {
       player.hand[targetIdx]._istakaSlot = tSlot;
       player.hand[targetIdx]._istakaTier = tTier;
 
+      this.autoSortOkeyOnDraw = false;
       this.setSelectedTile(-1);
-      this.renderMyOkeyIstaka(-1, this.canAutoSort());
+      this.renderMyOkeyIstaka(-1, false);
       soundFx.playOkeyTileSlide();
       soundFx.playOkeyStoneClack(0.7);
       this.updateAIAdvisor();
@@ -2926,6 +3123,10 @@ class AppManager {
   }
 
   showTileSelectionActions(tile) {
+    if (this.isMobileHandMode()) {
+      this.hideActionPanel();
+      return;
+    }
     const mySeat = this.getMySeat();
     const myPlayer = this.getMyPlayer();
     const isMyDiscardTurn =
@@ -3589,12 +3790,14 @@ class AppManager {
   }
 
   appendLog(msg) {
+    if (!this.dom.gameLogBox) return;
     const entry = document.createElement('div');
     entry.className = 'log-entry';
     entry.textContent = msg;
     this.dom.gameLogBox.prepend(entry);
-    while (this.dom.gameLogBox.children.length > 20) {
-      this.dom.gameLogBox.removeChild(this.dom.gameLogBox.lastChild);
+    const entries = this.dom.gameLogBox.querySelectorAll('.log-entry');
+    for (let i = 20; i < entries.length; i++) {
+      entries[i].remove();
     }
   }
 
@@ -3653,7 +3856,7 @@ class AppManager {
   }
 
   canAutoSort() {
-    return Boolean(this.currentUser);
+    return true;
   }
 
   updateVIPState() {

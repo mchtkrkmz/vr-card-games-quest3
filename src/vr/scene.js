@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { VRButton } from 'three/examples/jsm/webxr/VRButton.js';
 import { XRControllerModelFactory } from 'three/examples/jsm/webxr/XRControllerModelFactory.js';
 import { XRHandModelFactory } from 'three/examples/jsm/webxr/XRHandModelFactory.js';
 import { createCard3DMesh, SUITS } from '../engine/cards.js';
@@ -343,8 +342,16 @@ export class VRCardScene {
     // Animation queue
     this.animatingMeshes = [];
 
-    // Desktop/Mobile interactions
+    // Desktop/Mobile & WebXR (VR + Mixed Reality Passthrough) states
     this.isVRActive = false;
+    this.isMRActive = false;
+    this.xrMode = 'none'; // 'none' | 'vr' | 'mr'
+    this.pendingXRMode = 'vr';
+    this.xrCapabilities = { vr: false, mr: false };
+    this.mrTableOffsetY = 0;
+    this.roomEnvironmentGroup = null;
+    this.mrShadowCatcher = null;
+    this.mrDockHeightButtons = [];
     this.mouse = new THREE.Vector2();
     this.desktopRaycaster = new THREE.Raycaster();
     this.speechIndicators = new Map();
@@ -378,7 +385,8 @@ export class VRCardScene {
     this.cameraRig.add(this.camera);
     this.applyResponsiveCamera();
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    this.renderer.setClearColor(0xdad4c8, 1);
     this.renderer.setSize(this.width, this.height);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -390,42 +398,35 @@ export class VRCardScene {
     this.renderer.domElement.style.touchAction = 'none';
     this.container.appendChild(this.renderer.domElement);
 
+    // Group holding enclosed Kıraathane walls/floor/furniture (hidden cleanly in Mixed Reality Passthrough)
+    this.roomEnvironmentGroup = new THREE.Group();
+    this.roomEnvironmentGroup.name = 'RoomEnvironmentGroup';
+    this.scene.add(this.roomEnvironmentGroup);
+
+    // Transparent Shadow Catcher for physical floor/table grounding in Mixed Reality
+    this.mrShadowCatcher = new THREE.Mesh(
+      new THREE.CircleGeometry(2.6, 48),
+      new THREE.ShadowMaterial({ opacity: 0.34 })
+    );
+    this.mrShadowCatcher.rotation.x = -Math.PI / 2;
+    this.mrShadowCatcher.position.y = 0.002;
+    this.mrShadowCatcher.receiveShadow = true;
+    this.mrShadowCatcher.visible = false;
+    this.scene.add(this.mrShadowCatcher);
+
     // Lightweight procedural studio/kıraathane environment reflection map
     this.buildEnvironmentReflection();
 
-    const vrBtn = VRButton.createButton(this.renderer);
-    vrBtn.id = 'vr-enter-button';
-    vrBtn.style.position = 'fixed';
-    vrBtn.style.bottom = '24px';
-    vrBtn.style.left = '50%';
-    vrBtn.style.transform = 'translateX(-50%)';
-    vrBtn.style.zIndex = '99999';
-    vrBtn.style.padding = '14px 28px';
-    vrBtn.style.background = 'linear-gradient(135deg, #3b82f6, #8b5cf6)';
-    vrBtn.style.border = '2px solid #60a5fa';
-    vrBtn.style.borderRadius = '30px';
-    vrBtn.style.color = '#ffffff';
-    vrBtn.style.fontFamily = 'sans-serif';
-    vrBtn.style.fontSize = '16px';
-    vrBtn.style.fontWeight = 'bold';
-    vrBtn.style.boxShadow = '0 0 25px rgba(59, 130, 246, 0.6)';
-    vrBtn.style.cursor = 'pointer';
-    document.body.appendChild(vrBtn);
-
-    // Hide WebXR VR pill on mobile/desktop browsers without an immersive-vr headset so cards stay unobstructed
-    if (typeof navigator === 'undefined' || !navigator.xr || !navigator.xr.isSessionSupported) {
-      vrBtn.style.display = 'none';
-    } else {
-      navigator.xr.isSessionSupported('immersive-vr').then((supported) => {
-        if (!supported) vrBtn.style.display = 'none';
-      }).catch(() => {
-        vrBtn.style.display = 'none';
-      });
-    }
+    // Dual WebXR Launcher Bar: VR (Kıraathane) & Mixed Reality (Passthrough)
+    this.buildXRLauncherBar();
 
     this.renderer.xr.addEventListener('sessionstart', () => {
       this.isVRActive = true;
       this.mobileHandDockActive = false;
+      const isMR = this.pendingXRMode === 'mr';
+      this.xrMode = isMR ? 'mr' : 'vr';
+      this.setMixedRealityMode(isMR);
+
       const isOkeyType = this.activeGameType === 'OKEY' || this.activeGameType === 'OKEY101';
       if (this.playerHandGroup) this.playerHandGroup.visible = !isOkeyType;
       if (this.playerIstakaGroup) this.playerIstakaGroup.visible = isOkeyType;
@@ -453,11 +454,15 @@ export class VRCardScene {
 
     this.renderer.xr.addEventListener('sessionend', () => {
       this.isVRActive = false;
+      this.xrMode = 'none';
+      this.pendingXRMode = 'vr';
+      this.setMixedRealityMode(false);
       spatialVoice.setVRActive(false);
       this.hasCalibratedVRSeat = false;
       this.cameraRig.position.set(0, 0, 0);
       this.applyResponsiveCamera();
       this.hideVRGameOverDialog();
+      this.updateXRLauncherButtons();
     });
 
     this.buildLighting();
@@ -613,7 +618,7 @@ export class VRCardScene {
     bulbMesh.position.y = -0.05;
     chandelierGroup.add(bulbMesh);
 
-    this.scene.add(chandelierGroup);
+    this.roomEnvironmentGroup.add(chandelierGroup);
 
     // Warm airy side fill lights
     this.amberRim = new THREE.PointLight(0xffe4b5, 1.4, 16);
@@ -714,7 +719,7 @@ export class VRCardScene {
     const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
-    this.scene.add(floor);
+    this.roomEnvironmentGroup.add(floor);
 
     // Bright Cream Plaster + Honey-Oak Lambri Walls
     const wallMat = new THREE.MeshStandardMaterial({
@@ -725,17 +730,17 @@ export class VRCardScene {
 
     const backWall = new THREE.Mesh(new THREE.PlaneGeometry(22, 7), wallMat);
     backWall.position.set(0, 3.5, -7.8);
-    this.scene.add(backWall);
+    this.roomEnvironmentGroup.add(backWall);
 
     const leftWall = new THREE.Mesh(new THREE.PlaneGeometry(22, 7), wallMat);
     leftWall.position.set(-8.2, 3.5, 0);
     leftWall.rotation.y = Math.PI / 2;
-    this.scene.add(leftWall);
+    this.roomEnvironmentGroup.add(leftWall);
 
     const rightWall = new THREE.Mesh(new THREE.PlaneGeometry(22, 7), wallMat);
     rightWall.position.set(8.2, 3.5, 0);
     rightWall.rotation.y = -Math.PI / 2;
-    this.scene.add(rightWall);
+    this.roomEnvironmentGroup.add(rightWall);
 
     // Tall Bright Ivory Ceiling + Warm Honey-Oak Ceiling Beams
     const ceiling = new THREE.Mesh(
@@ -744,14 +749,14 @@ export class VRCardScene {
     );
     ceiling.rotation.x = Math.PI / 2;
     ceiling.position.y = 6.2;
-    this.scene.add(ceiling);
+    this.roomEnvironmentGroup.add(ceiling);
 
     const beamMat = new THREE.MeshStandardMaterial({ color: 0x8c5b30, roughness: 0.55 });
     const beamGeo = new THREE.BoxGeometry(16.4, 0.24, 0.24);
     for (let bz = -6.0; bz <= 3.0; bz += 2.8) {
       const beam = new THREE.Mesh(beamGeo, beamMat);
       beam.position.set(0, 6.06, bz);
-      this.scene.add(beam);
+      this.roomEnvironmentGroup.add(beam);
     }
 
     // 4 Tall Sunlit Windows with Sky Views & Sheer Curtains
@@ -781,7 +786,7 @@ export class VRCardScene {
     const muralGeo = new THREE.PlaneGeometry(16.5, 5.8);
     this.backWallMuralMesh = new THREE.Mesh(muralGeo, muralMat);
     this.backWallMuralMesh.position.set(0, 3.5, -7.74);
-    this.scene.add(this.backWallMuralMesh);
+    this.roomEnvironmentGroup.add(this.backWallMuralMesh);
 
     // 1. Traditional Turkish Kilim Rug
     this.buildTurkishKilimMesh(0, 3.5, -7.70, 3.6, 2.0);
@@ -876,7 +881,7 @@ export class VRCardScene {
     rightCurtain.position.set(1.18, 0, 0.06);
     winGroup.add(leftCurtain, rightCurtain);
 
-    this.scene.add(winGroup);
+    this.roomEnvironmentGroup.add(winGroup);
   }
 
   buildPottedPlant(x, y, z) {
@@ -906,7 +911,7 @@ export class VRCardScene {
       plant.add(leaf);
     }
 
-    this.scene.add(plant);
+    this.roomEnvironmentGroup.add(plant);
   }
 
   setKiraathaneEnvironment(themeId = 'balat', save = true) {
@@ -938,10 +943,13 @@ export class VRCardScene {
     if (this.tableSpot) {
       this.tableSpot.color.setHex(theme.spotColor);
     }
-    if (this.scene) {
+    if (this.scene && !this.isMRActive) {
       this.scene.background = new THREE.Color(theme.fogColor);
       if (this.scene.fog) {
         this.scene.fog.color.setHex(theme.fogColor);
+      }
+      if (this.renderer) {
+        this.renderer.setClearColor(theme.fogColor, 1);
       }
     }
 
@@ -1008,7 +1016,7 @@ export class VRCardScene {
     face.position.z = 0.022;
     clockGroup.add(face);
 
-    this.scene.add(clockGroup);
+    this.roomEnvironmentGroup.add(clockGroup);
   }
 
   buildTeaSamovarCounter(x, y, z) {
@@ -1083,13 +1091,13 @@ export class VRCardScene {
     menuBoard.rotation.y = 0.25;
     counterGroup.add(menuBoard);
 
-    this.scene.add(counterGroup);
+    this.roomEnvironmentGroup.add(counterGroup);
   }
 
   // --- WALKING ÇAYCI (ÇAYCI HÜSEYİN) COLLISION-FREE PATROL & VOICE CALL (NO TEXT) ---
   buildWalkingCayci() {
     if (this.cayciAvatar) {
-      this.scene.remove(this.cayciAvatar);
+      this.roomEnvironmentGroup.remove(this.cayciAvatar);
     }
 
     this.cayciAvatar = createCayciAvatar();
@@ -1097,7 +1105,7 @@ export class VRCardScene {
     this.cayciAvatar.position.set(startNode.x, 0, startNode.z);
     this.cayciAvatar.userData.isCayci = true;
 
-    this.scene.add(this.cayciAvatar);
+    this.roomEnvironmentGroup.add(this.cayciAvatar);
 
     this.cayciPatrolOrder = [1, 3, 9, 5, 7, 10, 0];
     this.cayciState = {
@@ -1320,7 +1328,7 @@ export class VRCardScene {
     });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.set(x, y, z);
-    this.scene.add(mesh);
+    this.roomEnvironmentGroup.add(mesh);
   }
 
   buildFramedArtwork(x, y, z, w, h, title, imagePath = './assets/istanbul_cafe.jpg') {
@@ -1349,8 +1357,8 @@ export class VRCardScene {
     const frameMesh = new THREE.Mesh(frameGeo, frameMat);
     frameMesh.position.set(x, y, z - 0.025);
 
-    this.scene.add(frameMesh);
-    this.scene.add(mesh);
+    this.roomEnvironmentGroup.add(frameMesh);
+    this.roomEnvironmentGroup.add(mesh);
   }
 
   // --- 3D HUMAN CHARACTERS (OPPONENTS & CAFE PATRONS) ---
@@ -1485,7 +1493,7 @@ export class VRCardScene {
     tableGroup.add(patron2);
     this.backgroundAvatars.push(patron2);
 
-    this.scene.add(tableGroup);
+    this.roomEnvironmentGroup.add(tableGroup);
   }
 
   buildCardTable() {
@@ -1520,13 +1528,19 @@ export class VRCardScene {
     feltMesh.receiveShadow = true;
     this.tableGroup.add(feltMesh);
 
-    // Gold decorative inlay
+    // Gold decorative inlay + outer brass molding trim for realistic Kıraathane craftsmanship
     const goldRingGeo = new THREE.RingGeometry(tableRadius * 0.72, tableRadius * 0.73, 48);
-    const goldRingMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.8, roughness: 0.3, side: THREE.DoubleSide });
+    const goldRingMat = new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.85, roughness: 0.25, side: THREE.DoubleSide });
     const goldRing = new THREE.Mesh(goldRingGeo, goldRingMat);
     goldRing.rotation.x = -Math.PI / 2;
     goldRing.position.y = tableHeight + 0.011;
     this.tableGroup.add(goldRing);
+
+    const brassRimGeo = new THREE.TorusGeometry(tableRadius + 0.075, 0.011, 10, 64);
+    const brassRim = new THREE.Mesh(brassRimGeo, goldRingMat);
+    brassRim.rotation.x = Math.PI / 2;
+    brassRim.position.y = tableHeight - 0.002;
+    this.tableGroup.add(brassRim);
 
     // Pedestal Leg
     const legGeo = new THREE.CylinderGeometry(0.12, 0.25, tableHeight - 0.06, 24);
@@ -1534,18 +1548,25 @@ export class VRCardScene {
     legMesh.position.y = (tableHeight - 0.06) / 2;
     this.tableGroup.add(legMesh);
 
-    // 1. Authentic Turkish "İnce Belli" Tea on Player's Table Right
-    this.buildTurkishTeaGlass(tableRadius * 0.72, tableHeight + 0.012, 0.36);
+    // 1. Authentic Turkish "İnce Belli" Tea on Player's Table Right (with brass coaster)
+    const coasterGeo = new THREE.CylinderGeometry(0.056, 0.058, 0.005, 24);
+    const teaCoaster = new THREE.Mesh(coasterGeo, goldRingMat);
+    teaCoaster.position.set(tableRadius * 0.72, tableHeight + 0.011, 0.36);
+    this.tableGroup.add(teaCoaster);
+    this.buildTurkishTeaGlass(tableRadius * 0.72, tableHeight + 0.014, 0.36);
 
-    // 2. Authentic Frothy Turkish Coffee Cup with Lokum on Table Left
+    // 2. Authentic Frothy Turkish Coffee Cup with Lokum on Table Left (with brass coaster)
+    const coffeeCoaster = new THREE.Mesh(coasterGeo, goldRingMat);
+    coffeeCoaster.position.set(-tableRadius * 0.70, tableHeight + 0.011, 0.32);
+    this.tableGroup.add(coffeeCoaster);
     const coffeeCup = createTurkishCoffeeCup(1.0);
-    coffeeCup.position.set(-tableRadius * 0.70, tableHeight + 0.012, 0.32);
+    coffeeCup.position.set(-tableRadius * 0.70, tableHeight + 0.014, 0.32);
     this.tableGroup.add(coffeeCup);
 
     // 3. Authentic Standing Ottoman Kıraathane Nargilesi beside table
     const tableNargile = createOttomanNargile(1.0);
     tableNargile.position.set(-1.18, 0, -0.45);
-    this.scene.add(tableNargile);
+    this.roomEnvironmentGroup.add(tableNargile);
 
     // Center Table Area (Strictly above green baize felt top at tableHeight + 0.010)
     this.tableCenterGroup = new THREE.Group();
@@ -1670,7 +1691,7 @@ export class VRCardScene {
 
   buildPlayerChair() {
     if (this.playerChair) {
-      this.scene.remove(this.playerChair);
+      this.roomEnvironmentGroup.remove(this.playerChair);
     }
     // Authentic Kıraathane Chair for Local Player (Seat 0: X=0, Z=1.00m, facing table)
     this.playerChair = avatarBuilder.createCafeChair();
@@ -1685,7 +1706,7 @@ export class VRCardScene {
     cushion.position.set(0, 0.505, 0);
     this.playerChair.add(cushion);
 
-    this.scene.add(this.playerChair);
+    this.roomEnvironmentGroup.add(this.playerChair);
   }
 
   buildIstakaSlotTargets() {
@@ -1795,11 +1816,28 @@ export class VRCardScene {
       if (this.onVRSpeakerToggleCallback) this.onVRSpeakerToggleCallback();
     });
 
-    const btnExitVr = createTablePlaque('🚪 VR Çık', 0.58, 0.54, Math.PI / 6, '#ef4444', '#fca5a5', () => {
+    this.vrExitDockBtn = createTablePlaque('🚪 VR Çık', 0.58, 0.54, Math.PI / 6, '#ef4444', '#fca5a5', () => {
       this.exitVR();
     });
 
-    this.permanentInteractiveButtons = [btnRecenter, this.vrMicDockBtn, this.vrSpeakerDockBtn, btnExitVr];
+    const btnMrUp = createTablePlaque('⬆️ Masa +', -0.74, 0.34, -Math.PI / 4, '#38bdf8', '#e0f2fe', () => {
+      this.adjustMRTableHeight(0.03);
+    });
+    const btnMrDown = createTablePlaque('⬇️ Masa -', 0.74, 0.34, Math.PI / 4, '#38bdf8', '#e0f2fe', () => {
+      this.adjustMRTableHeight(-0.03);
+    });
+    btnMrUp.parent.visible = false;
+    btnMrDown.parent.visible = false;
+    this.mrDockHeightButtons = [btnMrUp, btnMrDown];
+
+    this.permanentInteractiveButtons = [
+      btnRecenter,
+      this.vrMicDockBtn,
+      this.vrSpeakerDockBtn,
+      this.vrExitDockBtn,
+      btnMrUp,
+      btnMrDown,
+    ];
     this.buildVRQuickSortPanels();
   }
 
@@ -2013,6 +2051,183 @@ export class VRCardScene {
         }
       }
     }
+  }
+
+  buildXRLauncherBar() {
+    const existing = document.getElementById('xr-mode-bar');
+    if (existing) existing.remove();
+
+    const bar = document.createElement('div');
+    bar.id = 'xr-mode-bar';
+    bar.style.position = 'fixed';
+    bar.style.bottom = '20px';
+    bar.style.left = '50%';
+    bar.style.transform = 'translateX(-50%)';
+    bar.style.zIndex = '99999';
+    bar.style.display = 'none';
+    bar.style.gap = '10px';
+    bar.style.alignItems = 'center';
+
+    const mkBtn = (id, label, gradient, borderCol, onClick) => {
+      const btn = document.createElement('button');
+      btn.id = id;
+      btn.type = 'button';
+      btn.textContent = label;
+      btn.style.padding = '11px 20px';
+      btn.style.background = gradient;
+      btn.style.border = `2px solid ${borderCol}`;
+      btn.style.borderRadius = '99px';
+      btn.style.color = '#ffffff';
+      btn.style.fontFamily = 'sans-serif';
+      btn.style.fontSize = '14px';
+      btn.style.fontWeight = '700';
+      btn.style.boxShadow = '0 4px 20px rgba(0, 0, 0, 0.45)';
+      btn.style.cursor = 'pointer';
+      btn.addEventListener('click', onClick);
+      return btn;
+    };
+
+    this._xrBtnVR = mkBtn(
+      'vr-enter-button',
+      '🥽 VR Gir (Kıraathane)',
+      'linear-gradient(135deg, #3b82f6, #7c3aed)',
+      '#93c5fd',
+      () => this.enterXRSession('immersive-vr')
+    );
+    this._xrBtnMR = mkBtn(
+      'mr-enter-button',
+      '🧿 Mixed Reality (MR)',
+      'linear-gradient(135deg, #0ea5e9, #10b981)',
+      '#6ee7b7',
+      () => this.enterXRSession('immersive-ar')
+    );
+
+    bar.appendChild(this._xrBtnVR);
+    bar.appendChild(this._xrBtnMR);
+    document.body.appendChild(bar);
+    this._xrModeBar = bar;
+
+    this.checkXRCapabilities();
+  }
+
+  async checkXRCapabilities() {
+    if (typeof navigator === 'undefined' || !navigator.xr || !navigator.xr.isSessionSupported) {
+      this.xrCapabilities = { vr: false, mr: false };
+      this.updateXRLauncherButtons();
+      return this.xrCapabilities;
+    }
+    const [vr, mr] = await Promise.all([
+      navigator.xr.isSessionSupported('immersive-vr').catch(() => false),
+      navigator.xr.isSessionSupported('immersive-ar').catch(() => false),
+    ]);
+    this.xrCapabilities = { vr: Boolean(vr), mr: Boolean(mr) };
+    this.updateXRLauncherButtons();
+    return this.xrCapabilities;
+  }
+
+  updateXRLauncherButtons() {
+    if (!this._xrModeBar) return;
+    const anySupported = this.xrCapabilities.vr || this.xrCapabilities.mr;
+    this._xrModeBar.style.display = anySupported && !this.isVRActive ? 'flex' : 'none';
+    if (this._xrBtnVR) this._xrBtnVR.style.display = this.xrCapabilities.vr ? 'inline-flex' : 'none';
+    if (this._xrBtnMR) this._xrBtnMR.style.display = this.xrCapabilities.mr ? 'inline-flex' : 'none';
+  }
+
+  async enterXRSession(mode = 'immersive-vr') {
+    if (typeof navigator === 'undefined' || !navigator.xr || !navigator.xr.requestSession) {
+      return { ok: false, message: 'Bu tarayıcıda WebXR desteği bulunamadı.' };
+    }
+    try {
+      const currentSession = this.renderer?.xr?.getSession?.();
+      if (currentSession) {
+        await currentSession.end();
+      }
+      const supported = await navigator.xr.isSessionSupported(mode).catch(() => false);
+      if (!supported) {
+        return {
+          ok: false,
+          message:
+            mode === 'immersive-ar'
+              ? 'Mixed Reality (immersive-ar) bu cihaz/tarayıcıda desteklenmiyor. Meta Quest 3 tarayıcısından HTTPS ile bağlanın.'
+              : 'WebXR VR (immersive-vr) bu cihaz/tarayıcıda desteklenmiyor.',
+        };
+      }
+      const optionalFeatures = ['local-floor', 'bounded-floor', 'hand-tracking', 'layers'];
+      if (mode === 'immersive-ar') {
+        optionalFeatures.push('hit-test');
+      }
+      this.pendingXRMode = mode === 'immersive-ar' ? 'mr' : 'vr';
+      const session = await navigator.xr.requestSession(mode, { optionalFeatures });
+      this.renderer.xr.setReferenceSpaceType('local-floor');
+      await this.renderer.xr.setSession(session);
+      this.updateXRLauncherButtons();
+      return { ok: true, mode: this.pendingXRMode };
+    } catch (err) {
+      return { ok: false, message: err?.message || 'WebXR oturumu başlatılamadı.' };
+    }
+  }
+
+  setMixedRealityMode(enabled) {
+    const isMR = Boolean(enabled);
+    this.isMRActive = isMR;
+
+    if (isMR) {
+      this.scene.background = null;
+      this.scene.fog = null;
+      if (this.renderer) {
+        this.renderer.setClearColor(0x000000, 0);
+        this.renderer.setClearAlpha(0);
+      }
+      if (this.roomEnvironmentGroup) this.roomEnvironmentGroup.visible = false;
+      if (this.mrShadowCatcher) this.mrShadowCatcher.visible = true;
+      if (this.vrExitDockBtn?.userData?.redraw) {
+        this.vrExitDockBtn.userData.redraw('🚪 MR Çık', '#ef4444', '#fca5a5');
+      }
+      this.mrDockHeightButtons.forEach((b) => {
+        if (b?.parent) b.parent.visible = true;
+      });
+    } else {
+      const theme = KIRAATHANE_THEMES.find((t) => t.id === this.currentThemeId) || KIRAATHANE_THEMES[0];
+      this.scene.background = new THREE.Color(theme.fogColor);
+      this.scene.fog = new THREE.FogExp2(theme.fogColor, 0.018);
+      if (this.renderer) {
+        this.renderer.setClearColor(theme.fogColor, 1);
+        this.renderer.setClearAlpha(1);
+      }
+      if (this.roomEnvironmentGroup) this.roomEnvironmentGroup.visible = true;
+      if (this.mrShadowCatcher) this.mrShadowCatcher.visible = false;
+      if (this.vrExitDockBtn?.userData?.redraw) {
+        this.vrExitDockBtn.userData.redraw('🚪 VR Çık', '#ef4444', '#fca5a5');
+      }
+      this.mrDockHeightButtons.forEach((b) => {
+        if (b?.parent) b.parent.visible = false;
+      });
+      if (this.mrTableOffsetY !== 0) {
+        this.adjustMRTableHeight(-this.mrTableOffsetY);
+      }
+    }
+  }
+
+  adjustMRTableHeight(deltaY = 0) {
+    const nextOffset = Math.max(-0.35, Math.min(0.35, this.mrTableOffsetY + deltaY));
+    const applied = nextOffset - this.mrTableOffsetY;
+    if (Math.abs(applied) < 1e-5) return this.mrTableOffsetY;
+    this.mrTableOffsetY = nextOffset;
+
+    if (this.tableGroup) this.tableGroup.position.y += applied;
+    if (this.playerHandGroup) this.playerHandGroup.position.y += applied;
+    if (this.playerIstakaGroup) this.playerIstakaGroup.position.y += applied;
+    if (this.floatingHudMesh) this.floatingHudMesh.position.y += applied;
+    if (this.vrButtonsGroup) this.vrButtonsGroup.position.y += applied;
+    if (this.vrGameOverGroup) this.vrGameOverGroup.position.y += applied;
+    this.opponentAvatars.forEach((av) => {
+      av.userData.baseY = (av.userData.baseY || 0) + applied;
+      av.position.y = av.userData.baseY;
+    });
+    this.speechIndicators.forEach((ind) => {
+      ind.position.y += applied;
+    });
+    return this.mrTableOffsetY;
   }
 
   exitVR() {
@@ -3890,7 +4105,8 @@ export class VRCardScene {
     const animateChar = (char, speechSeatIdx = -1) => {
       if (char.userData && char.userData.head) {
         const offset = char.userData.animOffset || 0;
-        char.position.y = Math.sin(t * 1.6 + offset) * 0.004;
+        const baseY = char.userData.baseY || 0;
+        char.position.y = baseY + Math.sin(t * 1.6 + offset) * 0.004;
         char.userData.head.rotation.y = Math.sin(t * 0.55 + offset) * 0.16 + Math.sin(t * 1.3 + offset * 2) * 0.05;
         char.userData.head.rotation.x = Math.sin(t * 0.8 + offset) * 0.04 + 0.08;
         char.userData.head.rotation.z = Math.sin(t * 0.4 + offset) * 0.032;

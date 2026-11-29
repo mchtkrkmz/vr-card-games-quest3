@@ -87,6 +87,12 @@
           <button id="btn-menu" class="glass-btn" title="Oyun Seç / Menü">
             <span>🎮</span> Tek Kişilik
           </button>
+          <button id="btn-enter-mr" class="glass-btn mr-btn" title="Quest 3 Mixed Reality (Kamera Geçişli Gerçek Oda) Modu">
+            <span>🧿</span> Mixed Reality
+          </button>
+          <button id="btn-enter-vr" class="glass-btn vr-btn" title="WebXR Tam Sanal Kıraathane Modu">
+            <span>🥽</span> VR Gir
+          </button>
           <button id="btn-theme-modal" class="glass-btn theme-btn" title="Kıraathane Mekanı / Arka Plan Değiştir">
             <span>🌆</span> Mekan
           </button>
@@ -114,13 +120,19 @@
     <div id="played-cards-feed" class="played-cards-feed" aria-live="polite" style="display: none;"></div>
 
     <!-- Real-time AI Game Assistant Widget (VIP Developer Access Only) -->
+    <button id="ai-coach-mini-pill" class="ai-coach-mini-pill interactive" style="display: none;" title="AI Taktik Önerisini Aç">
+      <span>🤖</span> <span>AI Öneri</span>
+    </button>
     <div id="ai-coach-panel" class="ai-coach-panel interactive" style="display: none;">
       <div class="ai-coach-header">
         <div class="ai-coach-title">
           <span class="ai-pulse-dot"></span>
           <span class="ai-title-text">🤖 YAPAY ZEKA TAKTİK ASİSTANI</span>
         </div>
-        <span class="ai-coach-badge">CANLI ANALİZ</span>
+        <div style="display:flex; align-items:center; gap:6px;">
+          <span class="ai-coach-badge">CANLI ANALİZ</span>
+          <button id="btn-collapse-ai" class="glass-btn ai-collapse-btn" title="Paneli Küçült / Gizle" style="padding:2px 8px; min-height:24px; font-size:0.75rem;">✕</button>
+        </div>
       </div>
       <div id="ai-coach-content" class="ai-coach-content">
         <div class="ai-coach-tip">Oyun başladığında en avantajlı hamleler burada gösterilecek.</div>
@@ -162,6 +174,7 @@
     <!-- Bottom Stack (Mobile Interactive Hand/Istaka Dock + Controls/Log) -->
     <div class="bottom-dock-stack">
       <div id="mobile-hand-dock" class="mobile-hand-dock interactive" aria-label="Mobil El ve Istaka Paneli" style="display: none;">
+        <div id="mobile-info-strip" class="mobile-info-strip" style="display: none;"></div>
         <div id="mobile-hand-toolbar" class="mobile-hand-toolbar"></div>
         <div id="mobile-cards-tray" class="mobile-cards-tray" style="display: none;"></div>
         <div id="mobile-istaka-tray" class="mobile-istaka-tray" style="display: none;">
@@ -174,6 +187,10 @@
       <div class="bottom-bar">
         <!-- Live Game Feed Log -->
         <div class="log-box interactive" id="game-log-box">
+          <div class="mobile-log-header">
+            <span>📜 Oyun Kayıtları</span>
+            <button id="btn-close-log" class="glass-btn" type="button" style="padding:2px 8px; min-height:24px; font-size:0.72rem;">✕</button>
+          </div>
           <div class="log-entry">Kıraathaneye hoş geldiniz! Masada yerinizi alın.</div>
         </div>
 
@@ -196,6 +213,9 @@
             </button>
             <button id="btn-sort-color" class="glass-btn" title="Taşları Renk ve Sayı Sırasına Göre Diz">
               <span>🎨</span> Renk Sırala
+            </button>
+            <button id="btn-sort-number" class="glass-btn" title="Taşları 1-13 Sayı Sırasına Göre Diz">
+              <span>🔢</span> 1-13 Diz
             </button>
             <button id="btn-photo-demo" class="glass-btn" title="Fotoğraftaki Örnek Istaka Dizilimini Yükle" style="background: rgba(217, 119, 6, 0.25); border-color: #d97706; color: #fef08a;">
               <span>📸</span> Fotoğraf Düzeni

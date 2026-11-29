@@ -975,7 +975,17 @@ export function arrangeHandTilesOnIstaka(handTiles, forceSort = false) {
     }
   }
 
-  const orphans = regularTiles.filter((t) => !usedIds.has(t.id));
+  pairs.sort((a, b) => (a[0]?.number || 0) - (b[0]?.number || 0));
+
+  const colorOrder = { RED: 0, BLACK: 1, BLUE: 2, YELLOW: 3, FAKE: 4 };
+  const orphans = regularTiles
+    .filter((t) => !usedIds.has(t.id))
+    .sort((a, b) => {
+      const cA = colorOrder[a.colorKey] ?? 4;
+      const cB = colorOrder[b.colorKey] ?? 4;
+      if (cA !== cB) return cA - cB;
+      return (a.number || 0) - (b.number || 0);
+    });
 
   // Distribute complete pers cleanly to Top Tier (Tier 0, 15 slots) and waiting/orphans to Bottom Tier (Tier 1, 15 slots)
   const completedGroups = [...runs, ...sets];
@@ -1068,6 +1078,59 @@ export function arrangeHandTilesOnIstaka(handTiles, forceSort = false) {
 
   assignTier(tier0Groups, 0);
   assignTier(tier1Groups, 1);
+
+  return handTiles;
+}
+
+// Sort hand tiles strictly by ascending number (1-13) then color, keeping Okey first
+export function sortHandTilesByNumber(handTiles) {
+  if (!handTiles || handTiles.length === 0) return handTiles;
+
+  const colorOrder = { RED: 0, BLACK: 1, BLUE: 2, YELLOW: 3, FAKE: 4 };
+  handTiles.sort((a, b) => {
+    if (a.isRealOkey && !b.isRealOkey) return -1;
+    if (b.isRealOkey && !a.isRealOkey) return 1;
+    const nA = a.isFakeOkey ? 99 : a.number || 0;
+    const nB = b.isFakeOkey ? 99 : b.number || 0;
+    if (nA !== nB) return nA - nB;
+    return (colorOrder[a.colorKey] ?? 4) - (colorOrder[b.colorKey] ?? 4);
+  });
+
+  // Group equal numbers cleanly so sets sit together
+  const groups = [];
+  let curKey = null;
+  handTiles.forEach((tile) => {
+    const key = tile.isRealOkey ? 'OKEY' : tile.isFakeOkey ? 'FAKE' : `N_${tile.number}`;
+    if (key !== curKey) {
+      groups.push([]);
+      curKey = key;
+    }
+    groups[groups.length - 1].push(tile);
+  });
+
+  const totalSlots = ISTAKA_SLOTS_PER_TIER * ISTAKA_TOTAL_TIERS;
+  const totalWithGaps = handTiles.length + Math.max(0, groups.length - 1);
+  const useGaps = totalWithGaps <= totalSlots;
+
+  let tier = 0;
+  let slot = 0;
+  groups.forEach((grp, gIdx) => {
+    if (useGaps && gIdx > 0 && slot > 0 && slot + grp.length > ISTAKA_SLOTS_PER_TIER && tier === 0) {
+      tier = 1;
+      slot = 0;
+    }
+    grp.forEach((t) => {
+      if (slot >= ISTAKA_SLOTS_PER_TIER && tier === 0) {
+        tier = 1;
+        slot = 0;
+      }
+      t._istakaTier = tier;
+      t._istakaSlot = Math.min(ISTAKA_SLOTS_PER_TIER - 1, slot++);
+    });
+    if (useGaps && gIdx < groups.length - 1 && slot < ISTAKA_SLOTS_PER_TIER) {
+      slot++;
+    }
+  });
 
   return handTiles;
 }

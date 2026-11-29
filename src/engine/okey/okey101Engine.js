@@ -1,4 +1,4 @@
-import { createOkeyDeck } from './tiles.js';
+import { createOkeyDeck, arrangeHandTilesOnIstaka } from './tiles.js';
 import { antiCheat } from '../security/antiCheat.js';
 
 export class Okey101GameEngine {
@@ -168,6 +168,8 @@ export class Okey101GameEngine {
       }
       if (p.isBot) {
         this.sortPlayerHand(p);
+      } else {
+        arrangeHandTilesOnIstaka(p.hand, true);
       }
     });
 
