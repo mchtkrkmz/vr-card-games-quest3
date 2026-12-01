@@ -13,6 +13,7 @@ export class PistiGameEngine {
     this.currentTurn = 0;
     this.roundDealCount = 0; // Number of deals this game
     this.maxDeals = playerCount === 2 ? 6 : 3;
+    this.currentRound = 0;
     this.lastCapturerIndex = -1;
     this.gameState = 'IDLE'; // 'IDLE', 'DEALING', 'PLAYING', 'ROUND_OVER', 'GAME_OVER'
     this.eventListeners = [];
@@ -61,6 +62,7 @@ export class PistiGameEngine {
       playerCount: this.playerCount,
       targetScore: this.targetScore,
       currentTurn: this.currentTurn,
+      currentRound: this.currentRound || 1,
       roundDealCount: this.roundDealCount,
       maxDeals: this.maxDeals,
       lastCapturerIndex: this.lastCapturerIndex,
@@ -88,6 +90,7 @@ export class PistiGameEngine {
     this.playerCount = snap.playerCount ?? this.playerCount;
     this.targetScore = snap.targetScore ?? this.targetScore;
     this.currentTurn = snap.currentTurn ?? this.currentTurn;
+    this.currentRound = snap.currentRound ?? this.currentRound;
     this.roundDealCount = snap.roundDealCount ?? this.roundDealCount;
     this.maxDeals = snap.maxDeals ?? this.maxDeals;
     this.lastCapturerIndex = snap.lastCapturerIndex ?? -1;
@@ -105,6 +108,7 @@ export class PistiGameEngine {
   }
 
   startNewMatch() {
+    this.currentRound = 0;
     this.players.forEach(p => {
       p.totalScore = 0;
       p.roundScore = 0;
@@ -116,11 +120,12 @@ export class PistiGameEngine {
   }
 
   startNewRound() {
+    this.currentRound = (this.currentRound || 0) + 1;
     this.deck = antiCheat.secureShuffle(createStandardDeck());
     this.tableCards = [];
     this.roundDealCount = 0;
     this.lastCapturerIndex = -1;
-    this.currentTurn = 0;
+    this.currentTurn = (this.currentRound - 1) % this.playerCount;
     this.gameState = 'DEALING';
 
     this.players.forEach(p => {

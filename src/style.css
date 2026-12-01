@@ -1679,6 +1679,64 @@ body, html {
     color: #f5f3ff;
   }
 
+  /* Contextual Mobile Action Strip (101 El Aç, Çift Aç, Taş İşle, Gösterge, Bitir, Taş At) */
+  .mobile-action-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    padding: 3px 4px 5px;
+    margin-bottom: 2px;
+  }
+
+  .mobile-action-bar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .m-act-btn {
+    flex: 0 0 auto;
+    min-height: 30px;
+    padding: 4px 10px;
+    border-radius: 9px;
+    border: 1px solid rgba(148, 163, 184, 0.45);
+    background: rgba(30, 41, 59, 0.94);
+    color: #f8fafc;
+    font-size: 0.74rem;
+    font-weight: 800;
+    cursor: pointer;
+    white-space: nowrap;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .m-act-btn.primary {
+    background: linear-gradient(135deg, #2563eb, #1d4ed8);
+    border-color: #60a5fa;
+  }
+
+  .m-act-btn.emerald {
+    background: linear-gradient(135deg, #10b981, #059669);
+    border-color: #6ee7b7;
+  }
+
+  .m-act-btn.gold {
+    background: linear-gradient(135deg, #d97706, #b45309);
+    border-color: #fcd34d;
+    color: #fffbeb;
+  }
+
+  .m-act-btn.purple {
+    background: linear-gradient(135deg, #9333ea, #7e22ce);
+    border-color: #d8b4fe;
+  }
+
+  .m-act-btn.danger {
+    background: linear-gradient(135deg, #dc2626, #991b1b);
+    border-color: #fca5a5;
+  }
+
   /* 52 Playing Cards Tray (Batak & Pişti) */
   .mobile-cards-tray {
     display: flex;

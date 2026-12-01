@@ -238,6 +238,135 @@ class CardAudioEngine {
     this.playOkeyTileClick(intensity, pan);
   }
 
+  // Tactile tile pickup from ıstaka or discard stack
+  playTilePickup(pan = 0, intensity = 0.72) {
+    if (!this.enabled || this.speakerMuted) return;
+    this.initContext();
+    if (!this.ctx || !this.sharedNoiseBuffer) return;
+
+    const t = this.ctx.currentTime;
+    const panner = this.createPanner(pan);
+    panner.connect(this._getOutputNode());
+
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1450 + (Math.random() - 0.5) * 140, t);
+    osc.frequency.exponentialRampToValueAtTime(520, t + 0.024);
+    gain.gain.setValueAtTime(0.32 * intensity, t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.028);
+    osc.connect(gain);
+    gain.connect(panner);
+    osc.start(t);
+    osc.stop(t + 0.032);
+
+    const nSrc = this.ctx.createBufferSource();
+    nSrc.buffer = this.sharedNoiseBuffer;
+    const nFilt = this.ctx.createBiquadFilter();
+    nFilt.type = 'bandpass';
+    nFilt.frequency.setValueAtTime(2900, t);
+    nFilt.Q.setValueAtTime(2.8, t);
+    const nGain = this.ctx.createGain();
+    nGain.gain.setValueAtTime(0.28 * intensity, t);
+    nGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.02);
+    nSrc.connect(nFilt);
+    nFilt.connect(nGain);
+    nGain.connect(panner);
+    nSrc.start(t, Math.random() * 0.25, 0.025);
+  }
+
+  // Heavy melamine Okey tile slammed hard onto the wooden kıraathane table
+  playOkeyTableSlam(intensity = 1.35, pan = 0) {
+    if (!this.enabled || this.speakerMuted) return;
+    this.initContext();
+    if (!this.ctx || !this.sharedNoiseBuffer) return;
+
+    const clamped = Math.max(0.55, Math.min(2.2, intensity));
+    // Layer sharp tile clack
+    this.playOkeyTileClick(Math.min(1.6, clamped * 0.95), pan);
+
+    const t = this.ctx.currentTime;
+    const panner = this.createPanner(pan);
+    panner.connect(this._getOutputNode());
+
+    // Deep oak table resonance thud
+    const subOsc = this.ctx.createOscillator();
+    const subGain = this.ctx.createGain();
+    subOsc.type = 'sine';
+    subOsc.frequency.setValueAtTime(125 + (Math.random() - 0.5) * 16, t);
+    subOsc.frequency.exponentialRampToValueAtTime(34, t + 0.13);
+    subGain.gain.setValueAtTime(0.78 * clamped, t);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+    subOsc.connect(subGain);
+    subGain.connect(panner);
+    subOsc.start(t);
+    subOsc.stop(t + 0.15);
+
+    // Woody table shell punch (mid knock)
+    const woodOsc = this.ctx.createOscillator();
+    const woodGain = this.ctx.createGain();
+    woodOsc.type = 'triangle';
+    woodOsc.frequency.setValueAtTime(410 + (Math.random() - 0.5) * 45, t);
+    woodOsc.frequency.exponentialRampToValueAtTime(115, t + 0.068);
+    woodGain.gain.setValueAtTime(0.54 * clamped, t);
+    woodGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.072);
+    woodOsc.connect(woodGain);
+    woodGain.connect(panner);
+    woodOsc.start(t);
+    woodOsc.stop(t + 0.075);
+
+    // Melamine surface crack transient
+    const crackSrc = this.ctx.createBufferSource();
+    crackSrc.buffer = this.sharedNoiseBuffer;
+    const crackFilt = this.ctx.createBiquadFilter();
+    crackFilt.type = 'bandpass';
+    crackFilt.frequency.setValueAtTime(2400 + (Math.random() - 0.5) * 350, t);
+    crackFilt.Q.setValueAtTime(2.2, t);
+    const crackGain = this.ctx.createGain();
+    crackGain.gain.setValueAtTime(0.62 * clamped, t);
+    crackGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.042);
+    crackSrc.connect(crackFilt);
+    crackFilt.connect(crackGain);
+    crackGain.connect(panner);
+    crackSrc.start(t, Math.random() * 0.3, 0.048);
+  }
+
+  // Hollow oak table knock when player taps or hits the table directly
+  playTableKnock(intensity = 1.0, pan = 0) {
+    if (!this.enabled || this.speakerMuted) return;
+    this.initContext();
+    if (!this.ctx || !this.sharedNoiseBuffer) return;
+
+    const clamped = Math.max(0.45, Math.min(2.0, intensity));
+    const t = this.ctx.currentTime;
+    const panner = this.createPanner(pan);
+    panner.connect(this._getOutputNode());
+
+    const thump = this.ctx.createOscillator();
+    const thumpGain = this.ctx.createGain();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(112 + (Math.random() - 0.5) * 14, t);
+    thump.frequency.exponentialRampToValueAtTime(36, t + 0.14);
+    thumpGain.gain.setValueAtTime(0.75 * clamped, t);
+    thumpGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
+    thump.connect(thumpGain);
+    thumpGain.connect(panner);
+    thump.start(t);
+    thump.stop(t + 0.16);
+
+    const knock = this.ctx.createOscillator();
+    const knockGain = this.ctx.createGain();
+    knock.type = 'triangle';
+    knock.frequency.setValueAtTime(320 + (Math.random() - 0.5) * 35, t);
+    knock.frequency.exponentialRampToValueAtTime(140, t + 0.055);
+    knockGain.gain.setValueAtTime(0.48 * clamped, t);
+    knockGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+    knock.connect(knockGain);
+    knockGain.connect(panner);
+    knock.start(t);
+    knock.stop(t + 0.065);
+  }
+
   // --- 2. 106 OKEY TILES SHUFFLE / WASH ---
   playOkeyTilesShuffle() {
     if (!this.enabled || this.speakerMuted) return;
@@ -441,10 +570,52 @@ class CardAudioEngine {
     bodyGain.connect(panner);
     bodyOsc.start(t);
     bodyOsc.stop(t + 0.048);
+
+    // Extra felt-on-oak low slap resonance for hard table slams
+    if (intensity > 1.05) {
+      const hardBoost = Math.min(1.6, intensity - 0.65);
+      const feltSrc = this.ctx.createBufferSource();
+      feltSrc.buffer = this.sharedNoiseBuffer;
+      const feltFilt = this.ctx.createBiquadFilter();
+      feltFilt.type = 'lowpass';
+      feltFilt.frequency.setValueAtTime(950, t);
+      const feltGain = this.ctx.createGain();
+      feltGain.gain.setValueAtTime(0.52 * hardBoost, t);
+      feltGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.075);
+      feltSrc.connect(feltFilt);
+      feltFilt.connect(feltGain);
+      feltGain.connect(panner);
+      feltSrc.start(t, Math.random() * 0.25, 0.08);
+    }
   }
 
   playCardSnap(intensity = 1.0, pan = 0) {
     this.playCardTableSlap(intensity, pan);
+  }
+
+  // Tactile playing card pickup / flick
+  playCardPickup(pan = 0, intensity = 0.72) {
+    if (!this.enabled || this.speakerMuted) return;
+    this.initContext();
+    if (!this.ctx || !this.sharedNoiseBuffer) return;
+
+    const t = this.ctx.currentTime;
+    const panner = this.createPanner(pan);
+    panner.connect(this._getOutputNode());
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.sharedNoiseBuffer;
+    const filt = this.ctx.createBiquadFilter();
+    filt.type = 'bandpass';
+    filt.frequency.setValueAtTime(2400 + (Math.random() - 0.5) * 300, t);
+    filt.Q.setValueAtTime(2.6, t);
+    const gain = this.ctx.createGain();
+    gain.gain.setValueAtTime(0.42 * intensity, t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.032);
+    src.connect(filt);
+    filt.connect(gain);
+    gain.connect(panner);
+    src.start(t, Math.random() * 0.3, 0.036);
   }
 
   // --- 6. CARD DEALING WHOOSH ---

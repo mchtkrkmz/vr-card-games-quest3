@@ -197,12 +197,12 @@ export class BatakGameEngine {
   startIhaleBidding() {
     this.gameState = 'BIDDING';
     this.biddingActive = true;
-    this.bidTurn = 0; // Starts from player 0 or dealer + 1
+    this.bidTurn = (Math.max(1, this.currentRound) - 1) % 4; // Rotate starter every round
     this.highestBid = 4; // minimum bid is 5 (or pass)
     this.highestBidderIndex = -1;
     this.consecutivePasses = 0;
 
-    this.log(`İhale başladı. Minimum teklif 5.`);
+    this.log(`İhale başladı (${this.players[this.bidTurn]?.name} başlıyor). Minimum teklif 5.`);
     this.emit('bidding_started', {
       bidTurn: this.bidTurn,
       highestBid: this.highestBid,
@@ -215,9 +215,9 @@ export class BatakGameEngine {
   startKozMacaBidding() {
     this.gameState = 'BIDDING';
     this.biddingActive = true;
-    this.bidTurn = 0;
+    this.bidTurn = (Math.max(1, this.currentRound) - 1) % 4;
     this.trumpSuit = 'S';
-    this.log(`Koz Maça ihale başladı. Koz sabit MAÇA (♠).`);
+    this.log(`Koz Maça ihale başladı (${this.players[this.bidTurn]?.name} başlıyor). Koz sabit MAÇA (♠).`);
     this.emit('bidding_started', {
       bidTurn: this.bidTurn,
       highestBid: this.highestBid,
@@ -262,11 +262,12 @@ export class BatakGameEngine {
       this.finishBidding();
       return true;
     } else if (activeBidders.length === 0) {
-      // Everyone passed! Dealer gets forced 4 bid
-      this.highestBidderIndex = 3;
+      // Everyone passed! Dealer (previous player to round starter) gets forced 4 bid
+      const dealerIdx = (Math.max(1, this.currentRound) + 2) % 4;
+      this.highestBidderIndex = dealerIdx;
       this.highestBid = 4;
-      this.players[3].bid = 4;
-      this.log(`Herkes pas dedi. İhale 4 ile zorunlu olarak ${this.players[3].name}'e kaldı.`);
+      this.players[dealerIdx].bid = 4;
+      this.log(`Herkes pas dedi. İhale 4 ile zorunlu olarak ${this.players[dealerIdx].name}'e kaldı.`);
       this.finishBidding();
       return true;
     }
@@ -463,10 +464,43 @@ export class BatakGameEngine {
     return legalCards.some(c => c.id === cardId);
   }
 
+  getIllegalCardReason(playerIndex, cardId) {
+    const player = this.players[playerIndex];
+    if (!player) return 'Geçersiz oyuncu.';
+    const card = player.hand.find(c => c.id === cardId);
+    if (!card) return 'Kart elinizde değil.';
+    if (this.isCardPlayable(playerIndex, cardId)) return null;
+
+    const suitNames = { S: 'Maça (♠)', H: 'Kupa (♥)', D: 'Karo (♦)', C: 'Sinek (♣)' };
+    const trumpName = suitNames[this.trumpSuit] || this.trumpSuit;
+
+    if (this.currentTrick.length === 0) {
+      return `Koz (${trumpName}) henüz kırılmadığı için önce koz dışı bir kart açmalısınız.`;
+    }
+    const leadSuit = this.currentTrick[0].card.suit;
+    const leadName = suitNames[leadSuit] || leadSuit;
+    const hasLead = player.hand.some(c => c.suit === leadSuit);
+    if (hasLead) {
+      if (card.suit !== leadSuit) {
+        return `Yerdeki renge (${leadName}) uymak zorundasınız.`;
+      }
+      return `Masadaki en büyük ${leadName} kartını yükseltmek zorundasınız.`;
+    }
+    const hasTrump = player.hand.some(c => c.suit === this.trumpSuit);
+    if (hasTrump) {
+      if (card.suit !== this.trumpSuit) {
+        return `Yer rengi yok; elinizdeki koz (${trumpName}) ile çakmak zorundasınız.`;
+      }
+      return `Masadaki mevcut kozu (${trumpName}) daha büyük kozla yükseltmelisiniz.`;
+    }
+    return 'Bu kart şu anda oynanamaz.';
+  }
+
   playCard(playerIndex, cardId) {
     if (this.gameState !== 'PLAYING' || this.currentTurn !== playerIndex) return false;
     if (!this.isCardPlayable(playerIndex, cardId)) {
-      this.log(`⚠️ Kural ihlali: Bu kartı oynayamazsınız!`);
+      const reason = this.getIllegalCardReason(playerIndex, cardId);
+      this.log(`⚠️ Kural ihlali: ${reason || 'Bu kartı oynayamazsınız!'}`);
       return false;
     }
 

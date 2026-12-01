@@ -17,6 +17,8 @@ export class OkeyGameEngine {
     this.discardPiles = [[], [], [], []]; // Discards for players 0, 1, 2, 3
     this.lastDiscardedTile = null;
     this.lastDiscarderIndex = -1;
+    this.gostergeDeclaredBy = -1;
+    this.turnCount = 0;
     this.gameState = 'IDLE'; // 'IDLE', 'DEALING', 'PLAYING', 'ROUND_OVER', 'GAME_OVER'
     this.eventListeners = [];
     this.gameLog = [];
@@ -68,6 +70,8 @@ export class OkeyGameEngine {
       discardPiles: this.discardPiles,
       lastDiscardedTile: this.lastDiscardedTile,
       lastDiscarderIndex: this.lastDiscarderIndex,
+      gostergeDeclaredBy: this.gostergeDeclaredBy ?? -1,
+      turnCount: this.turnCount ?? 0,
       gameState: this.gameState,
       players: this.players.map(p => ({
         id: p.id,
@@ -94,6 +98,8 @@ export class OkeyGameEngine {
     this.discardPiles = snap.discardPiles || [[], [], [], []];
     this.lastDiscardedTile = snap.lastDiscardedTile || null;
     this.lastDiscarderIndex = snap.lastDiscarderIndex ?? -1;
+    this.gostergeDeclaredBy = snap.gostergeDeclaredBy ?? -1;
+    this.turnCount = snap.turnCount ?? 0;
     this.gameState = snap.gameState ?? this.gameState;
     this.players = (snap.players || []).map(p => ({ ...p, hand: [...(p.hand || [])] }));
     if (Array.isArray(snap.gameLog)) this.gameLog = [...snap.gameLog];
@@ -112,6 +118,8 @@ export class OkeyGameEngine {
     this.discardPiles = [[], [], [], []];
     this.lastDiscardedTile = null;
     this.lastDiscarderIndex = -1;
+    this.gostergeDeclaredBy = -1;
+    this.turnCount = 0;
 
     // 1. Determine Gösterge Tile (Indicator)
     // Find a non-fake tile for Gösterge
@@ -272,10 +280,20 @@ export class OkeyGameEngine {
     // Check if player is declaring a Win / Finish!
     if (isWinningDiscard || this.checkIfHandWins(player.hand)) {
       const isOkeyFinish = tile.isRealOkey;
-      this.log(`🎉 ${player.name} ${isOkeyFinish ? '🌟 OKEY İLE BİTTİ (Çift Ceza)!' : 'ELİ BİTİRDİ!'}`);
-      this.endRound(player, isOkeyFinish);
+      const isPairsFinish = this.check7Pairs(player.hand);
+      const label = isPairsFinish && isOkeyFinish
+        ? '🌟 ÇİFTE + OKEY İLE BİTTİ (4x Ceza)!'
+        : isPairsFinish
+          ? '🃏 ÇİFT BİTİŞ YAPTI (Çift Ceza)!'
+          : isOkeyFinish
+            ? '🌟 OKEY İLE BİTTİ (Çift Ceza)!'
+            : 'ELİ BİTİRDİ!';
+      this.log(`🎉 ${player.name} ${label}`);
+      this.endRound(player, isOkeyFinish, isPairsFinish);
       return true;
     }
+
+    this.turnCount = (this.turnCount || 0) + 1;
 
     if (penaltyInfo.willPenalize) {
       player.score = Math.min(40, (player.score || 0) + penaltyInfo.penaltyPoints);
@@ -562,6 +580,7 @@ export class OkeyGameEngine {
     };
 
     const colorGroups = { RED: [], BLACK: [], BLUE: [], YELLOW: [] };
+    const wilds = player.hand.filter((t) => t.isRealOkey);
     player.hand.forEach((t) => {
       if (t.isRealOkey) return;
       const id = resolveId(t);
@@ -571,20 +590,52 @@ export class OkeyGameEngine {
     });
 
     for (const color in colorGroups) {
-      const sorted = [...colorGroups[color]].sort((a, b) => a.num - b.num);
-      let run = [];
-      for (const item of sorted) {
-        if (ids.has(item.tile.id)) continue;
-        if (run.length === 0) {
-          run.push(item);
-        } else if (item.num === run[run.length - 1].num + 1) {
-          run.push(item);
-        } else if (item.num !== run[run.length - 1].num) {
-          if (run.length >= 3) run.forEach((x) => ids.add(x.tile.id));
-          run = [item];
+      const byNum = new Map();
+      colorGroups[color].forEach((item) => {
+        if (!ids.has(item.tile.id) && !byNum.has(item.num)) {
+          byNum.set(item.num, item.tile);
+        }
+      });
+
+      // Natural straight runs + 12-13-1 wrap
+      let start = 1;
+      while (start <= 13) {
+        if (!byNum.has(start) || ids.has(byNum.get(start).id)) {
+          start++;
+          continue;
+        }
+        const runTiles = [];
+        let cur = start;
+        while (cur <= 13 && byNum.has(cur) && !ids.has(byNum.get(cur).id)) {
+          runTiles.push(byNum.get(cur));
+          cur++;
+        }
+        if (cur === 14 && byNum.has(1) && !ids.has(byNum.get(1).id) && !runTiles.some((rt) => rt.id === byNum.get(1).id)) {
+          runTiles.push(byNum.get(1));
+        }
+        if (runTiles.length >= 3) {
+          runTiles.forEach((rt) => ids.add(rt.id));
+        }
+        start = Math.max(cur, start + 1);
+      }
+
+      // 1-gap or 2-tile pair extended with an available real Okey wild
+      for (let num = 1; num <= 12 && wilds.length > 0; num++) {
+        const t1 = byNum.get(num);
+        const t2 = byNum.get(num + 1);
+        const t3 = byNum.get(num + 2);
+        if (t1 && t3 && !t2 && !ids.has(t1.id) && !ids.has(t3.id)) {
+          const w = wilds.shift();
+          ids.add(t1.id);
+          ids.add(t3.id);
+          ids.add(w.id);
+        } else if (t1 && t2 && !ids.has(t1.id) && !ids.has(t2.id)) {
+          const w = wilds.shift();
+          ids.add(t1.id);
+          ids.add(t2.id);
+          ids.add(w.id);
         }
       }
-      if (run.length >= 3) run.forEach((x) => ids.add(x.tile.id));
     }
 
     const numGroups = {};
@@ -601,10 +652,48 @@ export class OkeyGameEngine {
     for (const num in numGroups) {
       if (numGroups[num].length >= 3) {
         numGroups[num].forEach((t) => ids.add(t.id));
+      } else if (numGroups[num].length === 2 && wilds.length > 0) {
+        const w = wilds.shift();
+        numGroups[num].forEach((t) => ids.add(t.id));
+        ids.add(w.id);
       }
     }
 
     return ids;
+  }
+
+  canDeclareGosterge(playerIndex) {
+    if (this.gameState !== 'PLAYING' || this.gostergeDeclaredBy !== -1 || !this.gostergeTile) {
+      return false;
+    }
+    if ((this.turnCount || 0) >= 4) return false;
+    const player = this.players[playerIndex];
+    if (!player || !Array.isArray(player.hand)) return false;
+    return player.hand.some(
+      (t) =>
+        !t.isFakeOkey &&
+        !t.isRealOkey &&
+        t.colorKey === this.gostergeTile.colorKey &&
+        t.number === this.gostergeTile.number
+    );
+  }
+
+  declareGosterge(playerIndex) {
+    if (!this.canDeclareGosterge(playerIndex)) return false;
+    const player = this.players[playerIndex];
+    this.gostergeDeclaredBy = playerIndex;
+    this.players.forEach((p) => {
+      if (p.id !== player.id) {
+        p.score = Math.max(0, p.score - 1);
+      }
+    });
+    this.log(`🎯 ${player.name} GÖSTERGE YAPTI! Diğer oyuncular -1 puan düştü.`);
+    this.emit('gosterge_declared', {
+      playerIndex,
+      tile: this.gostergeTile,
+      players: this.players
+    });
+    return true;
   }
 
   findWinningDiscardTiles(playerIndex) {
@@ -641,11 +730,13 @@ export class OkeyGameEngine {
     return { willPenalize: false, penaltyPoints: 0, reason: null };
   }
 
-  endRound(winner, isOkeyFinish) {
+  endRound(winner, isOkeyFinish, isPairsFinish = false) {
     this.gameState = 'ROUND_OVER';
 
     if (winner) {
-      const penalty = isOkeyFinish ? 4 : 2;
+      let penalty = 2;
+      if (isOkeyFinish && isPairsFinish) penalty = 8;
+      else if (isOkeyFinish || isPairsFinish) penalty = 4;
       this.players.forEach(p => {
         if (p.id !== winner.id) {
           p.score = Math.max(0, p.score - penalty);

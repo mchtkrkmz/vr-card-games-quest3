@@ -253,15 +253,26 @@ export class VRCardScene {
     this.controllers = [];
     this.controllerGrips = [];
     this.controllerReticles = [];
+    this.controllerStates = [];
+    this.hands = [];
+    this.handStates = [];
+    this.handPinchDots = [];
     this.raycaster = new THREE.Raycaster();
     this.tempMatrix = new THREE.Matrix4();
     this.vrSeatZ = 0.88;
 
-    // Reusable objects for zero-GC render/drag loop
+    // Reusable objects for zero-GC render/drag/hand-tracking loop
     this._dragPlane = new THREE.Plane();
     this._dragIntersect = new THREE.Vector3();
     this._dragLocalPos = new THREE.Vector3();
     this._tempVec3 = new THREE.Vector3();
+    this._handScratchA = new THREE.Vector3();
+    this._handScratchB = new THREE.Vector3();
+    this._handScratchC = new THREE.Vector3();
+    this._handDir = new THREE.Vector3();
+    this._handRaycaster = new THREE.Raycaster();
+    this._lastFrameTime = performance.now();
+    this._lastKnockAt = 0;
     this._tempBtnList = [];
     this._lastHoveredObj = null;
 
@@ -329,6 +340,8 @@ export class VRCardScene {
     this.onTileSelectedCallback = null;
     this.onTileDropToSlotCallback = null;
     this.onTileDropToDiscardCallback = null;
+    this.onTileDropToPerCallback = null;
+    this.onPerClickCallback = null;
     this.onCenterStackClickCallback = null;
     this.onOpenHandClickCallback = null;
     this.onVRMicToggleCallback = null;
@@ -2577,55 +2590,119 @@ export class VRCardScene {
     });
   }
 
-  showOkey101DrawButtonsInVR(canDrawDiscard, topTileName, onDrawStack, onDrawDiscard, canOpen, openPoints, onOpenHand) {
-    this.clearVRButtons();
+  getTableSurfaceY() {
+    return 0.832 + (this.tableGroup ? this.tableGroup.position.y : 0);
+  }
 
-    this.create3DButton('🎲 Ortadan Çek', -0.22, 0.05, 0, 0.18, 0.06, '#2563eb', () => {
+  spawnTableImpactRipple(x, y, z, colorHex = 0xfacc15, maxScale = 1.0) {
+    const ringGeo = new THREE.RingGeometry(0.025, 0.042, 28);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false
+    });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(x, y + 0.004, z);
+    this.scene.add(ring);
+
+    const startTime = performance.now();
+    const duration = 360;
+    this.animatingMeshes.push({
+      update: (now) => {
+        const p = Math.min(1, (now - startTime) / duration);
+        const s = 1 + p * 3.4 * maxScale;
+        ring.scale.set(s, s, 1);
+        ringMat.opacity = 0.78 * (1 - p);
+        if (p >= 1) {
+          this.scene.remove(ring);
+          ringGeo.dispose();
+          ringMat.dispose();
+          return true;
+        }
+        return false;
+      }
+    });
+  }
+
+  showOkeyActionButtonsInVR(actions = []) {
+    this.clearVRButtons();
+    if (!Array.isArray(actions) || actions.length === 0) return;
+
+    const maxPerRow = 3;
+    const rows = [];
+    for (let i = 0; i < actions.length; i += maxPerRow) {
+      rows.push(actions.slice(i, i + maxPerRow));
+    }
+
+    rows.forEach((rowActions, rowIdx) => {
+      const n = rowActions.length;
+      const btnW = n >= 3 ? 0.175 : 0.21;
+      const spacing = n >= 3 ? 0.19 : 0.23;
+      const startX = -((n - 1) * spacing) / 2;
+      const y = 0.055 + (rows.length - 1 - rowIdx) * 0.072;
+
+      rowActions.forEach((act, colIdx) => {
+        const x = startX + colIdx * spacing;
+        this.create3DButton(
+          act.label,
+          x,
+          y,
+          0,
+          act.width || btnW,
+          0.058,
+          act.color || '#2563eb',
+          () => {
+            soundFx.playButtonClick();
+            if (act.onClick) act.onClick();
+          }
+        );
+      });
+    });
+  }
+
+  showRoundEndButtonsInVR(nextLabel, canStartNext, onNextRound, onLeaveGame) {
+    this.clearVRButtons();
+    if (canStartNext && onNextRound) {
+      this.create3DButton(nextLabel || '▶️ Sonraki El', -0.14, 0.06, 0, 0.23, 0.068, '#059669', () => {
+        soundFx.playButtonClick();
+        this.clearVRButtons();
+        onNextRound();
+      });
+    }
+    this.create3DButton('🚪 Oyundan Ayrıl', canStartNext ? 0.14 : 0, 0.06, 0, 0.23, 0.068, '#dc2626', () => {
       soundFx.playButtonClick();
       this.clearVRButtons();
-      if (onDrawStack) onDrawStack();
+      if (onLeaveGame) onLeaveGame();
     });
+  }
 
+  showOkey101DrawButtonsInVR(canDrawDiscard, topTileName, onDrawStack, onDrawDiscard, canOpen, openPoints, onOpenHand) {
+    const actions = [
+      { label: '🎲 Ortadan Çek', color: '#2563eb', onClick: () => { this.clearVRButtons(); if (onDrawStack) onDrawStack(); } }
+    ];
     if (canDrawDiscard) {
-      this.create3DButton(`📥 Yandan Al`, 0.02, 0.05, 0, 0.18, 0.06, '#15803d', () => {
-        soundFx.playButtonClick();
-        this.clearVRButtons();
-        if (onDrawDiscard) onDrawDiscard();
-      });
+      actions.push({ label: '📥 Yandan Al', color: '#15803d', onClick: () => { this.clearVRButtons(); if (onDrawDiscard) onDrawDiscard(); } });
     }
-
     if (canOpen) {
-      this.create3DButton(`🌟 El Aç (${openPoints})`, 0.24, 0.05, 0, 0.18, 0.06, '#d97706', () => {
-        soundFx.playButtonClick();
-        this.clearVRButtons();
-        if (onOpenHand) onOpenHand();
-      });
+      actions.push({ label: `🌟 El Aç (${openPoints})`, color: '#d97706', onClick: () => { this.clearVRButtons(); if (onOpenHand) onOpenHand(); } });
     }
+    this.showOkeyActionButtonsInVR(actions);
   }
 
   showOkeyDrawButtonsInVR(canDrawDiscard, onDrawStack, onDrawDiscard, canOpenHand = false, onOpenHand = null) {
-    this.clearVRButtons();
-    this.create3DButton('ORTADAN ÇEK', -0.18, 0.05, 0, 0.2, 0.06, '#2563eb', () => {
-      soundFx.playButtonClick();
-      this.clearVRButtons();
-      onDrawStack();
-    });
-
+    const actions = [
+      { label: '🎲 Ortadan Çek', color: '#2563eb', onClick: () => { this.clearVRButtons(); if (onDrawStack) onDrawStack(); } }
+    ];
     if (canDrawDiscard) {
-      this.create3DButton('YANDAN AL', 0.08, 0.05, 0, 0.18, 0.06, '#16a34a', () => {
-        soundFx.playButtonClick();
-        this.clearVRButtons();
-        onDrawDiscard();
-      });
+      actions.push({ label: '📥 Yandan Al', color: '#16a34a', onClick: () => { this.clearVRButtons(); if (onDrawDiscard) onDrawDiscard(); } });
     }
-
     if (canOpenHand && onOpenHand) {
-      this.create3DButton('ELİ AÇ (101)', 0.3, 0.05, 0, 0.18, 0.06, '#d97706', () => {
-        soundFx.playButtonClick();
-        this.clearVRButtons();
-        onOpenHand();
-      });
+      actions.push({ label: '🌟 Eli Aç (101)', color: '#d97706', onClick: () => { this.clearVRButtons(); onOpenHand(); } });
     }
+    this.showOkeyActionButtonsInVR(actions);
   }
 
   setPlayedSummary(text) {
@@ -2793,10 +2870,17 @@ export class VRCardScene {
       depthTest: false
     });
 
+    this.controllerStates = [];
     for (let i = 0; i < 2; i++) {
       const controller = this.renderer.xr.getController(i);
       this.cameraRig.add(controller);
       this.controllers.push(controller);
+      this.controllerStates.push({
+        prevPos: new THREE.Vector3(),
+        vel: new THREE.Vector3(),
+        hasPrev: false,
+        lastKnockAt: 0
+      });
 
       const lineGeo = new THREE.BufferGeometry().setFromPoints([
         new THREE.Vector3(0, 0, 0),
@@ -2826,26 +2910,392 @@ export class VRCardScene {
       });
     }
 
-    // Direct WebXR Hand Tracking (Meta Quest / Hand Tracking)
+    // Direct WebXR Hand Tracking (Meta Quest 2/3/Pro / VisionOS Hand Tracking + Direct Physical Grab)
     this.hands = [];
+    this.handStates = [];
+    this.handPinchDots = [];
     try {
       const handModelFactory = new XRHandModelFactory();
+      const pinchDotGeo = new THREE.SphereGeometry(0.011, 14, 14);
       for (let i = 0; i < 2; i++) {
         const hand = this.renderer.xr.getHand(i);
         hand.add(handModelFactory.createHandModel(hand, 'mesh'));
         this.cameraRig.add(hand);
         this.hands.push(hand);
 
+        const dotMat = new THREE.MeshBasicMaterial({
+          color: 0x38bdf8,
+          transparent: true,
+          opacity: 0.85,
+          depthTest: false
+        });
+        const pinchDot = new THREE.Mesh(pinchDotGeo, dotMat);
+        pinchDot.visible = false;
+        this.scene.add(pinchDot);
+        this.handPinchDots.push(pinchDot);
+
+        this.handStates.push({
+          index: i,
+          pinching: false,
+          directGrabMesh: null,
+          directGrabKind: null,
+          directGrabData: null,
+          targetTier: -1,
+          targetSlot: -1,
+          overDiscard: false,
+          targetPerIndex: -1,
+          targetCardIndex: -1,
+          overPlayZone: false,
+          prevPinchPos: new THREE.Vector3(),
+          vel: new THREE.Vector3(),
+          hasPrev: false,
+          lastKnockAt: 0
+        });
+
+        // Browser fallback when hand joints aren't populated
         hand.addEventListener('pinchstart', () => {
           soundFx.unlockAudio();
-          this.onVRSelectStart(hand);
+          if (!hand.joints || !hand.joints['index-finger-tip']) {
+            this.onVRSelectStart(hand);
+          }
         });
         hand.addEventListener('pinchend', () => {
-          this.onVRSelectEnd(hand);
+          if (!hand.joints || !hand.joints['index-finger-tip']) {
+            this.onVRSelectEnd(hand);
+          }
         });
       }
     } catch (err) {
       console.warn('WebXR Hand Tracking factory fallback:', err);
+    }
+  }
+
+  _tryDirectHandGrab(handIndex, pinchWorldPos) {
+    const hs = this.handStates[handIndex];
+    const isOkeyType = this.activeGameType === 'OKEY' || this.activeGameType === 'OKEY101';
+
+    // 1. Direct pinch press on nearby floating 3D VR buttons (< 8.5 cm)
+    const allButtons = this._collectActiveButtons();
+    for (let i = 0; i < allButtons.length; i++) {
+      const btn = allButtons[i];
+      btn.getWorldPosition(this._handScratchC);
+      if (this._handScratchC.distanceTo(pinchWorldPos) < 0.085) {
+        soundFx.playButtonClick();
+        if (btn.userData?.onClick) btn.userData.onClick();
+        return { consumed: true };
+      }
+    }
+
+    // 2. Direct physical pinch grab on closest tile or card (< 7.2 cm)
+    const candidates = isOkeyType
+      ? this.playerIstakaGroup.children.filter(t => t.userData && t.userData.isOkeyTile)
+      : this.playerHandGroup.children.filter(c => c.userData && c.userData.isCard);
+
+    let closest = null;
+    let closestDist = 0.072;
+    for (let i = 0; i < candidates.length; i++) {
+      candidates[i].getWorldPosition(this._handScratchC);
+      const d = this._handScratchC.distanceTo(pinchWorldPos);
+      if (d < closestDist) {
+        closestDist = d;
+        closest = candidates[i];
+      }
+    }
+
+    if (closest) {
+      hs.directGrabMesh = closest;
+      hs.directGrabKind = isOkeyType ? 'tile' : 'card';
+      hs.directGrabData = isOkeyType ? closest.userData.tile : closest.userData.card;
+      hs.targetTier = closest.userData.tier ?? -1;
+      hs.targetSlot = closest.userData.slot ?? -1;
+      hs.overDiscard = false;
+      hs.targetPerIndex = -1;
+      hs.targetCardIndex = candidates.indexOf(closest);
+      hs.overPlayZone = false;
+      if (isOkeyType) {
+        soundFx.playTilePickup(0, 0.8);
+      } else {
+        soundFx.playCardPickup(0, 0.8);
+      }
+      return { grabbed: true };
+    }
+
+    // 3. Direct pinch near Left Discard tray (Yandan Al) or Center Stack (Ortadan Çek) in Okey/101
+    if (isOkeyType) {
+      if (this.discardGroups[3]) {
+        this.discardGroups[3].getWorldPosition(this._handScratchC);
+        if (this._handScratchC.distanceTo(pinchWorldPos) < 0.11 && this.onDrawDiscardCallback) {
+          soundFx.playTilePickup(-0.5, 0.85);
+          this.onDrawDiscardCallback();
+          return { consumed: true };
+        }
+      }
+      if (this.tableCenterGroup) {
+        this.tableCenterGroup.getWorldPosition(this._handScratchC);
+        if (this._handScratchC.distanceTo(pinchWorldPos) < 0.14 && this.onCenterStackClickCallback) {
+          soundFx.playTilePickup(0, 0.85);
+          this.onCenterStackClickCallback();
+          return { consumed: true };
+        }
+      }
+    }
+
+    return { grabbed: false, consumed: false };
+  }
+
+  _updateDirectHandHold(handIndex, pinchWorldPos) {
+    const hs = this.handStates[handIndex];
+    const mesh = hs.directGrabMesh;
+    if (!mesh || !mesh.parent) return;
+
+    if (hs.directGrabKind === 'tile') {
+      this._dragLocalPos.copy(pinchWorldPos);
+      this.playerIstakaGroup.worldToLocal(this._dragLocalPos);
+      mesh.position.set(this._dragLocalPos.x, this._dragLocalPos.y + 0.01, this._dragLocalPos.z);
+      mesh.scale.set(1.14, 1.14, 1.14);
+
+      let overDiscard = false;
+      if (this.discardGroups[0]) {
+        this.discardGroups[0].getWorldPosition(this._handScratchC);
+        if (Math.hypot(pinchWorldPos.x - this._handScratchC.x, pinchWorldPos.z - this._handScratchC.z) < 0.17) {
+          overDiscard = true;
+        }
+      }
+      hs.overDiscard = overDiscard;
+      if (this.selfDiscardDropRing) this.selfDiscardDropRing.visible = overDiscard;
+
+      // Check 101 opened pers target
+      hs.targetPerIndex = -1;
+      if (this.activeGameType === 'OKEY101' && this.openedPersGroup && this.openedPersGroup.children.length > 0) {
+        for (let i = 0; i < this.openedPersGroup.children.length; i++) {
+          const perRow = this.openedPersGroup.children[i];
+          perRow.getWorldPosition(this._handScratchC);
+          if (Math.hypot(pinchWorldPos.x - this._handScratchC.x, pinchWorldPos.z - this._handScratchC.z) < 0.085) {
+            hs.targetPerIndex = perRow.userData?.perIndex ?? i;
+            break;
+          }
+        }
+      }
+
+      if (!overDiscard && hs.targetPerIndex < 0) {
+        const tier = this._dragLocalPos.y >= 0.068 ? 0 : 1;
+        const rawSlot = Math.round(this._dragLocalPos.x / ISTAKA_SLOT_SPACING + (ISTAKA_SLOTS_PER_TIER - 1) / 2);
+        const slot = Math.max(0, Math.min(ISTAKA_SLOTS_PER_TIER - 1, rawSlot));
+        hs.targetTier = tier;
+        hs.targetSlot = slot;
+        if (this.slotHighlightMesh) {
+          this.slotHighlightMesh.visible = true;
+          const hx = (slot - (ISTAKA_SLOTS_PER_TIER - 1) / 2) * ISTAKA_SLOT_SPACING;
+          const { y: hy, z: hz } = ISTAKA_TIER_COORDS[tier];
+          this.slotHighlightMesh.position.set(hx, hy, hz + 0.004);
+        }
+      } else if (this.slotHighlightMesh) {
+        this.slotHighlightMesh.visible = false;
+      }
+    } else if (hs.directGrabKind === 'card') {
+      this._dragLocalPos.copy(pinchWorldPos);
+      this.playerHandGroup.worldToLocal(this._dragLocalPos);
+      mesh.position.set(this._dragLocalPos.x, this._dragLocalPos.y, this._dragLocalPos.z);
+      mesh.scale.set(1.12, 1.12, 1.12);
+
+      const tableY = this.getTableSurfaceY();
+      hs.overPlayZone = (pinchWorldPos.y <= tableY + 0.14 && pinchWorldPos.z < 0.36) || this._dragLocalPos.y > 0.095 || this._dragLocalPos.z < -0.10;
+      const cards = this.playerHandGroup.children.filter(c => c.userData?.isCard);
+      const count = cards.length;
+      if (count > 1) {
+        const maxSpan = 0.72;
+        const spacing = Math.min(0.058, maxSpan / (count - 1));
+        const rawIdx = Math.round(this._dragLocalPos.x / spacing + (count - 1) / 2);
+        hs.targetCardIndex = Math.max(0, Math.min(count - 1, rawIdx));
+      }
+    }
+  }
+
+  _releaseDirectHandHold(handIndex, pinchWorldPos) {
+    const hs = this.handStates[handIndex];
+    const kind = hs.directGrabKind;
+    const data = hs.directGrabData;
+    const slamSpeed = Math.max(0, -hs.vel.y);
+    const slamIntensity = Math.min(2.1, Math.max(0.85, 0.8 + slamSpeed * 1.1));
+    const tableY = this.getTableSurfaceY();
+    const isSlam = slamSpeed > 0.55 || pinchWorldPos.y <= tableY + 0.06;
+
+    hs.directGrabMesh = null;
+    hs.directGrabKind = null;
+    hs.directGrabData = null;
+    if (this.slotHighlightMesh) this.slotHighlightMesh.visible = false;
+    if (this.selfDiscardDropRing) this.selfDiscardDropRing.visible = false;
+
+    if (kind === 'tile' && data) {
+      if (hs.targetPerIndex >= 0 && this.onTileDropToPerCallback) {
+        soundFx.playOkeyTableSlam(1.1, 0);
+        this.onTileDropToPerCallback(data, hs.targetPerIndex);
+      } else if ((hs.overDiscard || (isSlam && pinchWorldPos.z < 0.34)) && this.onTileDropToDiscardCallback) {
+        soundFx.playOkeyTableSlam(slamIntensity, 0);
+        this.spawnTableImpactRipple(pinchWorldPos.x, tableY, pinchWorldPos.z, 0xfacc15, Math.min(1.5, slamIntensity));
+        this.onTileDropToDiscardCallback(data);
+      } else if (this.onTileDropToSlotCallback && hs.targetTier >= 0 && hs.targetSlot >= 0) {
+        soundFx.playOkeyTileClick(0.9, 0);
+        this.onTileDropToSlotCallback(data, hs.targetTier, hs.targetSlot);
+      }
+    } else if (kind === 'card' && data) {
+      if ((hs.overPlayZone || isSlam) && this.onCardSelectedCallback) {
+        soundFx.playCardTableSlap(slamIntensity, 0);
+        if (isSlam) {
+          this.spawnTableImpactRipple(pinchWorldPos.x, tableY, pinchWorldPos.z, 0x38bdf8, Math.min(1.4, slamIntensity));
+        }
+        this.onCardSelectedCallback(data);
+      } else if (this.onCardReorderCallback && hs.targetCardIndex >= 0) {
+        soundFx.playCardPickup(0, 0.6);
+        this.onCardReorderCallback(data, hs.targetCardIndex);
+      }
+    }
+  }
+
+  updateXRHandAndControllerPhysics(now) {
+    const dt = Math.max(0.008, Math.min(0.05, (now - this._lastFrameTime) * 0.001));
+    this._lastFrameTime = now;
+    const tableY = this.getTableSurfaceY();
+
+    // 1. Track Controller Velocity & Table Surface Knocks
+    for (let i = 0; i < this.controllers.length; i++) {
+      const ctrl = this.controllers[i];
+      const cs = this.controllerStates[i];
+      if (!ctrl || !cs || !ctrl.visible) {
+        if (cs) cs.hasPrev = false;
+        continue;
+      }
+      ctrl.getWorldPosition(this._handScratchA);
+      if (cs.hasPrev) {
+        cs.vel.subVectors(this._handScratchA, cs.prevPos).divideScalar(dt);
+        const radial = Math.hypot(this._handScratchA.x, this._handScratchA.z);
+        if (
+          this._handScratchA.y <= tableY + 0.045 &&
+          this._handScratchA.y >= tableY - 0.12 &&
+          cs.vel.y < -0.58 &&
+          radial < 1.05 &&
+          now - cs.lastKnockAt > 260 &&
+          (!this.dragState.active || this.dragState.controller !== ctrl)
+        ) {
+          cs.lastKnockAt = now;
+          const intensity = Math.min(1.9, Math.abs(cs.vel.y) * 1.15);
+          const pan = Math.max(-0.8, Math.min(0.8, this._handScratchA.x));
+          soundFx.playTableKnock(intensity, pan);
+          this.triggerHaptic(ctrl, Math.min(0.95, 0.45 + intensity * 0.25), 55);
+          this.spawnTableImpactRipple(this._handScratchA.x, tableY, this._handScratchA.z, 0xd4af37, 0.9);
+        }
+      }
+      cs.prevPos.copy(this._handScratchA);
+      cs.hasPrev = true;
+    }
+
+    // 2. Track WebXR Hand Joints (Pinch Grab, Ray Fallback & Physical Table Knock/Slam)
+    for (let i = 0; i < this.hands.length; i++) {
+      const hand = this.hands[i];
+      const hs = this.handStates[i];
+      const dot = this.handPinchDots[i];
+      if (!hand || !hs) continue;
+
+      const idxJoint = hand.joints?.['index-finger-tip'];
+      const thumbJoint = hand.joints?.['thumb-tip'];
+      if (!idxJoint || !thumbJoint || !idxJoint.visible || !thumbJoint.visible) {
+        if (dot) dot.visible = false;
+        hs.hasPrev = false;
+        continue;
+      }
+
+      idxJoint.getWorldPosition(this._handScratchA);
+      thumbJoint.getWorldPosition(this._handScratchB);
+      const pinchDist = this._handScratchA.distanceTo(this._handScratchB);
+      // Pinch midpoint in scratchA
+      this._handScratchA.add(this._handScratchB).multiplyScalar(0.5);
+
+      if (dot) {
+        dot.visible = true;
+        dot.position.copy(this._handScratchA);
+        dot.material.color.setHex(hs.pinching ? 0xfacc15 : (pinchDist < 0.045 ? 0x22c55e : 0x38bdf8));
+        dot.scale.setScalar(hs.pinching ? 1.25 : 0.85);
+      }
+
+      if (hs.hasPrev) {
+        hs.vel.subVectors(this._handScratchA, hs.prevPinchPos).divideScalar(dt);
+      }
+
+      // Hysteresis pinch detection (start < 2.2cm, end > 3.6cm)
+      const wasPinching = hs.pinching;
+      if (!wasPinching && pinchDist < 0.022) {
+        hs.pinching = true;
+        soundFx.unlockAudio();
+        const grabRes = this._tryDirectHandGrab(i, this._handScratchA);
+        if (!grabRes.grabbed && !grabRes.consumed) {
+          // Far pinch -> fallback to wrist-to-index laser raycast
+          const wrist = hand.joints?.['wrist'];
+          if (wrist) {
+            wrist.getWorldPosition(this._handScratchC);
+            this._handDir.subVectors(this._handScratchA, this._handScratchC).normalize();
+            this._handRaycaster.ray.origin.copy(this._handScratchA);
+            this._handRaycaster.ray.direction.copy(this._handDir);
+            this._beginDragAtRay(this._handRaycaster, 'hand', hand);
+          }
+        }
+      } else if (wasPinching && pinchDist > 0.036) {
+        hs.pinching = false;
+        if (hs.directGrabMesh) {
+          this._releaseDirectHandHold(i, this._handScratchA);
+        } else if (this.dragState.active && this.dragState.source === 'hand' && this.dragState.controller === hand) {
+          const wrist = hand.joints?.['wrist'];
+          if (wrist) {
+            wrist.getWorldPosition(this._handScratchC);
+            this._handDir.subVectors(this._handScratchA, this._handScratchC).normalize();
+            this._handRaycaster.ray.origin.copy(this._handScratchA);
+            this._handRaycaster.ray.direction.copy(this._handDir);
+          }
+          this._finishDragOrClick(this._handRaycaster, null);
+        } else {
+          const wrist = hand.joints?.['wrist'];
+          if (wrist) {
+            wrist.getWorldPosition(this._handScratchC);
+            this._handDir.subVectors(this._handScratchA, this._handScratchC).normalize();
+            this._handRaycaster.ray.origin.copy(this._handScratchA);
+            this._handRaycaster.ray.direction.copy(this._handDir);
+            this._tryClickAtRay(this._handRaycaster, null);
+          }
+        }
+      } else if (hs.pinching) {
+        if (hs.directGrabMesh) {
+          this._updateDirectHandHold(i, this._handScratchA);
+        } else if (this.dragState.active && this.dragState.source === 'hand' && this.dragState.controller === hand) {
+          const wrist = hand.joints?.['wrist'];
+          if (wrist) {
+            wrist.getWorldPosition(this._handScratchC);
+            this._handDir.subVectors(this._handScratchA, this._handScratchC).normalize();
+            this._handRaycaster.ray.origin.copy(this._handScratchA);
+            this._handRaycaster.ray.direction.copy(this._handDir);
+            this._updateDragAtRay(this._handRaycaster);
+          }
+        }
+      }
+
+      // Empty-hand / palm slap directly onto table surface
+      if (hs.hasPrev && !hs.directGrabMesh) {
+        const radial = Math.hypot(this._handScratchA.x, this._handScratchA.z);
+        if (
+          this._handScratchA.y <= tableY + 0.042 &&
+          this._handScratchA.y >= tableY - 0.12 &&
+          hs.vel.y < -0.55 &&
+          radial < 1.05 &&
+          now - hs.lastKnockAt > 260
+        ) {
+          hs.lastKnockAt = now;
+          const intensity = Math.min(1.9, Math.abs(hs.vel.y) * 1.15);
+          const pan = Math.max(-0.8, Math.min(0.8, this._handScratchA.x));
+          soundFx.playTableKnock(intensity, pan);
+          this.spawnTableImpactRipple(this._handScratchA.x, tableY, this._handScratchA.z, 0xd4af37, 0.9);
+        }
+      }
+
+      hs.prevPinchPos.copy(this._handScratchA);
+      hs.hasPrev = true;
     }
   }
 
@@ -2946,6 +3396,22 @@ export class VRCardScene {
       }
     }
 
+    // 101 Okey Opened Per click (meld selected tile or steal Okey onto clicked row)
+    if (this.activeGameType === 'OKEY101' && this.openedPersGroup && this.openedPersGroup.children.length > 0) {
+      const perHits = raycaster.intersectObjects(this.openedPersGroup.children, true);
+      if (perHits.length > 0 && this.onPerClickCallback) {
+        let obj = perHits[0].object;
+        while (obj && obj !== this.openedPersGroup && obj.userData?.perIndex === undefined) {
+          obj = obj.parent;
+        }
+        if (obj && obj.userData?.perIndex !== undefined) {
+          if (controller) this.triggerHaptic(controller, 0.55, 30);
+          this.onPerClickCallback(obj.userData.perIndex);
+          return true;
+        }
+      }
+    }
+
     // Left opponent discard pile (Seat 3 -> Yandan Al)
     if (this.discardGroups[3]) {
       const discardHits = raycaster.intersectObjects(this.discardGroups[3].children, true);
@@ -3020,6 +3486,8 @@ export class VRCardScene {
       this.dragState.targetTier = mesh.userData.tier;
       this.dragState.targetSlot = mesh.userData.slot;
       this.dragState.overDiscard = false;
+      this.dragState.targetPerIndex = -1;
+      soundFx.playTilePickup(0, 0.65);
       return true;
     } else {
       const cardMeshes = this.playerHandGroup.children.filter(c => c.userData && c.userData.isCard);
@@ -3044,6 +3512,7 @@ export class VRCardScene {
       this.dragState.startWorldPos.copy(hits[0].point);
       this.dragState.targetCardIndex = cardMeshes.indexOf(mesh);
       this.dragState.overPlayZone = false;
+      soundFx.playCardPickup(0, 0.65);
       return true;
     }
   }
@@ -3089,13 +3558,28 @@ export class VRCardScene {
         this.selfDiscardDropRing.visible = overDiscard;
       }
 
+      // Check 101 opened pers drop target
+      ds.targetPerIndex = -1;
+      if (!overDiscard && this.activeGameType === 'OKEY101' && this.openedPersGroup && this.openedPersGroup.children.length > 0) {
+        const perHits = raycaster.intersectObjects(this.openedPersGroup.children, true);
+        if (perHits.length > 0) {
+          let obj = perHits[0].object;
+          while (obj && obj !== this.openedPersGroup && obj.userData?.perIndex === undefined) {
+            obj = obj.parent;
+          }
+          if (obj && obj.userData?.perIndex !== undefined) {
+            ds.targetPerIndex = obj.userData.perIndex;
+          }
+        }
+      }
+
       // Position dragged tile visually floating under pointer/ray
       this._dragLocalPos.copy(this._dragIntersect);
       this.playerIstakaGroup.worldToLocal(this._dragLocalPos);
       ds.mesh.position.set(this._dragLocalPos.x, this._dragLocalPos.y + 0.032, this._dragLocalPos.z - 0.015);
       ds.mesh.scale.set(1.12, 1.12, 1.12);
 
-      if (!overDiscard) {
+      if (!overDiscard && ds.targetPerIndex < 0) {
         // Snap target preview to nearest of 30 Istaka slots (15 × 2)
         const tier = this._dragLocalPos.y >= 0.068 ? 0 : 1;
         const slotSpacing = ISTAKA_SLOT_SPACING;
@@ -3142,6 +3626,7 @@ export class VRCardScene {
     const targetTier = ds.targetTier;
     const targetSlot = ds.targetSlot;
     const overDiscard = ds.overDiscard;
+    const targetPerIndex = ds.targetPerIndex ?? -1;
     const targetCardIndex = ds.targetCardIndex;
     const overPlayZone = ds.overPlayZone;
 
@@ -3149,13 +3634,19 @@ export class VRCardScene {
     ds.dragging = false;
     ds.mesh = null;
     ds.controller = null;
+    ds.targetPerIndex = -1;
     if (this.slotHighlightMesh) this.slotHighlightMesh.visible = false;
     if (this.selfDiscardDropRing) this.selfDiscardDropRing.visible = false;
 
     if (wasActive && wasDragging) {
       if (kind === 'tile') {
-        if (overDiscard && this.onTileDropToDiscardCallback) {
+        if (targetPerIndex >= 0 && this.onTileDropToPerCallback) {
+          if (controller) this.triggerHaptic(controller, 0.75, 40);
+          soundFx.playOkeyTableSlam(1.15, 0);
+          this.onTileDropToPerCallback(data, targetPerIndex);
+        } else if (overDiscard && this.onTileDropToDiscardCallback) {
           if (controller) this.triggerHaptic(controller, 0.85, 50);
+          soundFx.playOkeyTableSlam(1.3, 0);
           this.onTileDropToDiscardCallback(data);
         } else if (this.onTileDropToSlotCallback) {
           if (controller) this.triggerHaptic(controller, 0.5, 25);
@@ -3164,6 +3655,7 @@ export class VRCardScene {
       } else if (kind === 'card') {
         if (overPlayZone && this.onCardSelectedCallback) {
           if (controller) this.triggerHaptic(controller, 0.75, 45);
+          soundFx.playCardTableSlap(1.3, 0);
           this.onCardSelectedCallback(data);
         } else if (this.onCardReorderCallback) {
           if (controller) this.triggerHaptic(controller, 0.4, 20);
@@ -3664,7 +4156,11 @@ export class VRCardScene {
 
         if (progress >= 1.0) {
           const pan = (fromSeat === 1 ? 0.6 : (fromSeat === 3 ? -0.6 : 0));
-          soundFx.playCardSnap(0.95, pan);
+          const impactStrength = fromSeat === 0 ? 1.25 : 0.95;
+          soundFx.playCardTableSlap(impactStrength, pan);
+          if (fromSeat === 0) {
+            this.spawnTableImpactRipple(targetPos.x, this.getTableSurfaceY(), targetPos.z, 0x38bdf8, 0.75);
+          }
           this.scene.remove(flyingMesh);
           if (onComplete) onComplete();
           return true;
@@ -3981,13 +4477,14 @@ export class VRCardScene {
     });
   }
 
-  // 101 Okey Opened Pers Display on Table Center (clean 2-column grid for melding visibility)
-  render101OpenedPers(openedPersList) {
+  // 101 Okey Opened Pers Display on Table Center (clean 2-column grid for melding visibility & direct click/drop)
+  render101OpenedPers(openedPersList, highlightPerIndices = []) {
     while (this.openedPersGroup.children.length > 0) {
       this.openedPersGroup.remove(this.openedPersGroup.children.pop());
     }
     if (!Array.isArray(openedPersList) || openedPersList.length === 0) return;
 
+    const highlightSet = new Set(highlightPerIndices || []);
     const cols = openedPersList.length > 4 ? 2 : 1;
     openedPersList.forEach((perObj, perIdx) => {
       const perRow = new THREE.Group();
@@ -3996,12 +4493,31 @@ export class VRCardScene {
       const colX = cols === 2 ? (col === 0 ? -0.18 : 0.18) : 0;
       const rowZ = row * 0.048 - 0.14;
       perRow.position.set(colX, 0.008, rowZ);
+      perRow.userData = { isOpenedPerRow: true, perIndex: perIdx };
+
+      const isHi = highlightSet.has(perIdx);
+      const rowWidth = Math.max(0.095, perObj.tiles.length * 0.032 + 0.018);
+
+      // Subtle interactive tray strip under each 101 per
+      const trayGeo = new THREE.PlaneGeometry(rowWidth, 0.044);
+      const trayMat = new THREE.MeshBasicMaterial({
+        color: isHi ? 0x10b981 : 0x0f172a,
+        transparent: true,
+        opacity: isHi ? 0.52 : 0.25,
+        side: THREE.DoubleSide
+      });
+      const tray = new THREE.Mesh(trayGeo, trayMat);
+      tray.rotation.x = -Math.PI / 2;
+      tray.position.y = -0.002;
+      tray.userData = { isOpenedPerRow: true, perIndex: perIdx };
+      perRow.add(tray);
 
       perObj.tiles.forEach((tile, tileIdx) => {
-        const mesh = createOkeyTile3DMesh(tile);
+        const mesh = createOkeyTile3DMesh(tile, isHi, isHi);
         mesh.scale.set(0.86, 0.86, 0.86);
         mesh.position.set((tileIdx - (perObj.tiles.length - 1) / 2) * 0.030, 0, 0);
         mesh.rotation.x = -Math.PI / 2 + 0.14;
+        mesh.userData = { isOpenedPerRow: true, perIndex: perIdx, tile };
         perRow.add(mesh);
       });
 
@@ -4043,7 +4559,8 @@ export class VRCardScene {
         flyingTile.rotation.x = THREE.MathUtils.lerp(0, -Math.PI / 2, ease);
 
         if (progress >= 1.0) {
-          soundFx.playOkeyTileSlap(1.25, seatPan);
+          soundFx.playOkeyTableSlam(playerSeat === 0 ? 1.45 : 1.18, seatPan);
+          this.spawnTableImpactRipple(targetPos.x, this.getTableSurfaceY(), targetPos.z, 0xfacc15, playerSeat === 0 ? 0.95 : 0.65);
           this.scene.remove(flyingTile);
           if (onComplete) onComplete();
           return true;
@@ -4070,6 +4587,7 @@ export class VRCardScene {
         this.hasCalibratedVRSeat = true;
       }
       this.handleVRThumbstickNavigation();
+      this.updateXRHandAndControllerPhysics(time || performance.now());
 
       // Active controller drag or hover laser reticle feedback
       if (this.dragState.active && this.dragState.source === 'vr' && this.dragState.controller) {

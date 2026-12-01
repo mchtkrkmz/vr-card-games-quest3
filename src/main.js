@@ -127,6 +127,11 @@ class AppManager {
       batakControls: document.getElementById('batak-card-controls'),
       btnSortCards: document.getElementById('btn-sort-cards'),
       btnAISort: document.getElementById('btn-ai-sort'),
+      btnOpen101: document.getElementById('btn-open-101'),
+      btnOpenPairs: document.getElementById('btn-open-pairs'),
+      btnLayPers: document.getElementById('btn-lay-pers'),
+      btnStealOkey: document.getElementById('btn-steal-okey'),
+      btnGosterge: document.getElementById('btn-gosterge'),
       btnMeldTiles: document.getElementById('btn-meld-tiles'),
       btnSortRuns: document.getElementById('btn-sort-runs'),
       btnSortPairs: document.getElementById('btn-sort-pairs'),
@@ -135,6 +140,7 @@ class AppManager {
       btnPhotoDemo: document.getElementById('btn-photo-demo'),
       mobileHandDock: document.getElementById('mobile-hand-dock'),
       mobileInfoStrip: document.getElementById('mobile-info-strip'),
+      mobileActionBar: document.getElementById('mobile-action-bar'),
       mobileHandToolbar: document.getElementById('mobile-hand-toolbar'),
       mobileCardsTray: document.getElementById('mobile-cards-tray'),
       mobileIstakaTray: document.getElementById('mobile-istaka-tray'),
@@ -392,6 +398,34 @@ class AppManager {
       }
     }
 
+    // 0b. Contextual Mobile Action Strip (101 Aç, 5 Çift Aç, Taş İşle, Okey Al, Gösterge, Bitir, Taş At)
+    const actionBar = this.dom.mobileActionBar;
+    if (actionBar) {
+      actionBar.innerHTML = '';
+      if (isOkeyType) {
+        const actions = this.getOkeyAvailableActions();
+        if (actions.length > 0) {
+          actions.forEach((act) => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = `m-act-btn ${act.mobileCls || ''}`.trim();
+            btn.textContent = act.label;
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              soundFx.playButtonClick();
+              act.onClick();
+            });
+            actionBar.appendChild(btn);
+          });
+          actionBar.style.display = 'flex';
+        } else {
+          actionBar.style.display = 'none';
+        }
+      } else {
+        actionBar.style.display = 'none';
+      }
+    }
+
     // 1. Build compact mobile dock toolbar
     const toolbar = this.dom.mobileHandToolbar;
     if (toolbar) {
@@ -625,7 +659,8 @@ class AppManager {
             if (isMyTurn) {
               if (this.currentGameType === 'BATAK' && !this.gameEngine.isCardPlayable(mySeat, card.id)) {
                 soundFx.playButtonClick();
-                this.appendLog('⚠️ Kural ihlali: Bu kartı oynayamazsınız!');
+                const reason = this.gameEngine.getIllegalCardReason?.(mySeat, card.id);
+                this.appendLog(`⚠️ Kural ihlali: ${reason || 'Bu kartı oynayamazsınız!'}`);
                 return;
               }
               this.selectedCardId = null;
@@ -735,6 +770,8 @@ class AppManager {
     this.scene.onTileSelectedCallback = this.handleUserTileSelected.bind(this);
     this.scene.onTileDropToSlotCallback = this.handleTileDropToSlot.bind(this);
     this.scene.onTileDropToDiscardCallback = this.handleTileDropToDiscard.bind(this);
+    this.scene.onTileDropToPerCallback = this.handleTileDropToPer.bind(this);
+    this.scene.onPerClickCallback = this.handle101TablePerClick.bind(this);
     this.scene.onCenterStackClickCallback = this.handleCenterStackClick.bind(this);
     this.scene.onSortAiCallback = () => this.sortHandAI();
     this.scene.onSortRunsCallback = () => this.sortHandRuns();
@@ -1125,6 +1162,26 @@ class AppManager {
     this.dom.btnAISort?.addEventListener('click', () => {
       soundFx.playButtonClick();
       this.sortHandAI();
+    });
+    this.dom.btnOpen101?.addEventListener('click', () => {
+      soundFx.playButtonClick();
+      this.dispatchOkey101Open('SERI');
+    });
+    this.dom.btnOpenPairs?.addEventListener('click', () => {
+      soundFx.playButtonClick();
+      this.dispatchOkey101Open('CIFT');
+    });
+    this.dom.btnLayPers?.addEventListener('click', () => {
+      soundFx.playButtonClick();
+      this.dispatchOkey101LayPers();
+    });
+    this.dom.btnStealOkey?.addEventListener('click', () => {
+      soundFx.playButtonClick();
+      this.dispatchOkey101StealOkey();
+    });
+    this.dom.btnGosterge?.addEventListener('click', () => {
+      soundFx.playButtonClick();
+      this.dispatchOkeyDeclareGosterge();
     });
     this.dom.btnMeldTiles?.addEventListener('click', () => {
       soundFx.playButtonClick();
@@ -1674,7 +1731,19 @@ class AppManager {
         this.gameEngine.discardTile?.(seat, payload.tileId);
         break;
       case 'OPEN_101':
-        this.gameEngine.openHand?.(seat);
+        this.gameEngine.openHand?.(seat, payload.mode || 'AUTO');
+        break;
+      case 'OPEN_101_PAIRS':
+        this.gameEngine.openHand?.(seat, 'CIFT');
+        break;
+      case 'LAY_NEW_PERS':
+        this.gameEngine.layDownNewPers?.(seat);
+        break;
+      case 'STEAL_OKEY':
+        this.gameEngine.replaceOkeyInTablePer?.(seat, payload.perIndex ?? null, payload.tileId ?? null);
+        break;
+      case 'DECLARE_GOSTERGE':
+        this.gameEngine.declareGosterge?.(seat);
         break;
       case 'MELD_TILE':
         if (payload.tileId) {
@@ -1864,6 +1933,12 @@ class AppManager {
       }));
       this.scene.renderTableCards(visualTable);
       this.updatePistiHUD();
+      if (this.gameEngine.gameState === 'ROUND_OVER' || this.gameEngine.gameState === 'HAND_OVER') {
+        this.showRoundEndUI();
+      } else {
+        this.hideActionPanel();
+        this.scene.clearVRButtons();
+      }
     } else if (this.currentGameType === 'OKEY') {
       const okey = this.gameEngine.okeyTileInfo;
       if (okey) {
@@ -1875,11 +1950,13 @@ class AppManager {
       this.renderOkeyDiscardsHelper();
       this.updateOkeyHUD();
 
-      if (this.gameEngine.currentTurn === mySeat && this.gameEngine.turnPhase === 'DRAW') {
+      if (this.gameEngine.gameState === 'ROUND_OVER') {
+        this.showRoundEndUI();
+      } else if (this.gameEngine.currentTurn === mySeat && this.gameEngine.turnPhase === 'DRAW') {
         this.showOkeyDrawUI();
       } else {
         this.hideActionPanel();
-        this.scene.clearVRButtons();
+        this.syncOkeyVRButtons();
       }
     } else if (this.currentGameType === 'OKEY101') {
       const okey = this.gameEngine.okeyTileInfo;
@@ -1890,17 +1967,19 @@ class AppManager {
       this.scene.renderOpponentIstakas(this.toVisualArray(this.gameEngine.players));
       this.scene.renderCenterOkeyStack(this.gameEngine.drawStack.length, this.gameEngine.gostergeTile);
       this.renderOkeyDiscardsHelper();
-      this.scene.render101OpenedPers(this.gameEngine.tableOpenedPers || []);
+      this.render101OpenedPersWithHighlights();
       this.updateOkey101HUD();
 
-      if (this.gameEngine.currentTurn === mySeat && this.gameEngine.turnPhase === 'DRAW') {
+      if (this.gameEngine.gameState === 'HAND_OVER' || this.gameEngine.gameState === 'ROUND_OVER') {
+        this.showRoundEndUI();
+      } else if (this.gameEngine.currentTurn === mySeat && this.gameEngine.turnPhase === 'DRAW') {
         this.showOkey101DrawUI(true);
       } else if (this.gameEngine.currentTurn === mySeat && this.gameEngine.turnPhase === 'DISCARD') {
-        const { totalPoints } = this.gameEngine.calculateHandPerPoints(myPlayer);
-        this.showOkey101DiscardUI(!myPlayer.hasOpened && totalPoints >= 101);
+        const opts = this.gameEngine.getOpeningOptions?.(mySeat);
+        this.showOkey101DiscardUI(Boolean(opts?.canOpenSeri || opts?.canOpenPairs));
       } else {
         this.hideActionPanel();
-        this.scene.clearVRButtons();
+        this.syncOkeyVRButtons();
       }
     }
 
@@ -1982,12 +2061,47 @@ class AppManager {
     this.hideActionPanel();
   }
 
-  dispatchOkey101Open() {
+  dispatchOkey101Open(mode = 'AUTO') {
     const mySeat = this.getMySeat();
     if (this.isMultiplayerGuest()) {
-      networkManager.sendPlayerAction('OPEN_101', {});
+      networkManager.sendPlayerAction('OPEN_101', { mode });
     } else {
-      this.gameEngine?.openHand(mySeat);
+      this.gameEngine?.openHand(mySeat, mode);
+    }
+    this.hideActionPanel();
+  }
+
+  dispatchOkey101LayPers() {
+    if (this.currentGameType !== 'OKEY101' || !this.gameEngine) return;
+    const mySeat = this.getMySeat();
+    this.setSelectedTile(-1);
+    if (this.isMultiplayerGuest()) {
+      networkManager.sendPlayerAction('LAY_NEW_PERS', {});
+    } else {
+      this.gameEngine.layDownNewPers?.(mySeat);
+    }
+    this.hideActionPanel();
+  }
+
+  dispatchOkey101StealOkey(perIndex = null, tileId = null) {
+    if (this.currentGameType !== 'OKEY101' || !this.gameEngine) return;
+    const mySeat = this.getMySeat();
+    this.setSelectedTile(-1);
+    if (this.isMultiplayerGuest()) {
+      networkManager.sendPlayerAction('STEAL_OKEY', { perIndex, tileId });
+    } else {
+      this.gameEngine.replaceOkeyInTablePer?.(mySeat, perIndex, tileId);
+    }
+    this.hideActionPanel();
+  }
+
+  dispatchOkeyDeclareGosterge() {
+    if (this.currentGameType !== 'OKEY' || !this.gameEngine) return;
+    const mySeat = this.getMySeat();
+    if (this.isMultiplayerGuest()) {
+      networkManager.sendPlayerAction('DECLARE_GOSTERGE', {});
+    } else {
+      this.gameEngine.declareGosterge?.(mySeat);
     }
     this.hideActionPanel();
   }
@@ -2233,6 +2347,264 @@ class AppManager {
     return { meldIds, penaltyIds, perIds, winIds, penaltyMap };
   }
 
+  getOkeyAvailableActions() {
+    const actions = [];
+    if (!this.gameEngine || (this.currentGameType !== 'OKEY' && this.currentGameType !== 'OKEY101')) {
+      return actions;
+    }
+
+    const mySeat = this.getMySeat();
+    const myPlayer = this.getMyPlayer();
+    if (!myPlayer) return actions;
+
+    if (this.gameEngine.gameState === 'ROUND_OVER' || this.gameEngine.gameState === 'HAND_OVER') {
+      if (!this.isMultiplayerGuest()) {
+        actions.push({
+          id: 'next_round',
+          label: '▶️ Sonraki El',
+          mobileCls: 'emerald',
+          color: '#059669',
+          onClick: () => {
+            this.hideActionPanel();
+            this.gameEngine?.startNewRound();
+          }
+        });
+      }
+      actions.push({
+        id: 'leave_game',
+        label: '🚪 Ayrıl',
+        mobileCls: 'danger',
+        color: '#dc2626',
+        onClick: () => this.leaveCurrentGame(true)
+      });
+      return actions;
+    }
+
+    if (this.gameEngine.gameState !== 'PLAYING') return actions;
+
+    const isMyTurn = this.gameEngine.currentTurn === mySeat;
+    const turnPhase = this.gameEngine.turnPhase;
+    const highlights = this.getOkeyTileHighlights();
+    const selTile =
+      this.selectedTileIndex >= 0 && Array.isArray(myPlayer.hand)
+        ? myPlayer.hand[this.selectedTileIndex] || null
+        : null;
+
+    if (this.currentGameType === 'OKEY' && this.gameEngine.canDeclareGosterge?.(mySeat)) {
+      actions.push({
+        id: 'gosterge',
+        label: '🎯 Gösterge (-1)',
+        mobileCls: 'gold',
+        color: '#d97706',
+        onClick: () => this.dispatchOkeyDeclareGosterge()
+      });
+    }
+
+    if (isMyTurn && turnPhase === 'DRAW') {
+      actions.push({
+        id: 'draw_stack',
+        label: '🎲 Ortadan Çek',
+        mobileCls: 'primary',
+        color: '#2563eb',
+        onClick: () => this.dispatchOkeyDrawStack()
+      });
+      const leftSeat = this.getLeftEngineSeat();
+      const leftDiscard = this.gameEngine.discardPiles?.[leftSeat] || [];
+      if (leftDiscard.length > 0) {
+        const topTile = leftDiscard[leftDiscard.length - 1];
+        actions.push({
+          id: 'draw_discard',
+          label: `📥 Yandan Al (${topTile.isFakeOkey ? 'Sahte' : topTile.number})`,
+          mobileCls: 'emerald',
+          color: '#15803d',
+          onClick: () => this.dispatchOkeyDrawDiscard()
+        });
+      }
+    } else if (isMyTurn && turnPhase === 'DISCARD') {
+      if (this.currentGameType === 'OKEY101') {
+        if (!myPlayer.hasOpened) {
+          const opts = this.gameEngine.getOpeningOptions?.(mySeat);
+          if (opts?.canOpenSeri) {
+            actions.push({
+              id: 'open_101',
+              label: `🌟 El Aç (${opts.totalPoints}p)`,
+              mobileCls: 'gold',
+              color: '#d97706',
+              onClick: () => this.dispatchOkey101Open('SERI')
+            });
+          }
+          if (opts?.canOpenPairs) {
+            actions.push({
+              id: 'open_pairs',
+              label: `👥 5 Çift Aç (${opts.pairCount})`,
+              mobileCls: 'purple',
+              color: '#9333ea',
+              onClick: () => this.dispatchOkey101Open('CIFT')
+            });
+          }
+        } else {
+          const stealTargets = this.gameEngine.findReplaceableOkeyTargets?.(mySeat) || [];
+          if (stealTargets.length > 0) {
+            actions.push({
+              id: 'steal_okey',
+              label: `🃏 Okey Al (${stealTargets.length})`,
+              mobileCls: 'gold',
+              color: '#ca8a04',
+              onClick: () => this.dispatchOkey101StealOkey()
+            });
+          }
+          const newPers =
+            myPlayer.openedType === 'CIFT'
+              ? this.gameEngine.findPairsInHand?.(myPlayer.hand) || []
+              : this.gameEngine.findBestPersInHand?.(myPlayer.hand) || [];
+          if (newPers.length > 0) {
+            actions.push({
+              id: 'lay_pers',
+              label: `⬇️ Per İndir (${newPers.length})`,
+              mobileCls: 'primary',
+              color: '#0284c7',
+              onClick: () => this.dispatchOkey101LayPers()
+            });
+          }
+          if (highlights.meldIds.size > 0) {
+            const targetId = selTile && highlights.meldIds.has(selTile.id) ? selTile.id : null;
+            actions.push({
+              id: 'meld',
+              label: targetId
+                ? `✨ İşle (${selTile.isFakeOkey ? 'Sahte' : selTile.number})`
+                : `✨ Taş İşle (${highlights.meldIds.size})`,
+              mobileCls: 'emerald',
+              color: '#059669',
+              onClick: () => this.dispatchOkey101Meld(targetId)
+            });
+          }
+        }
+      } else if (this.currentGameType === 'OKEY' && highlights.winIds.size > 0) {
+        const winId =
+          selTile && highlights.winIds.has(selTile.id) ? selTile.id : Array.from(highlights.winIds)[0];
+        const winTile = myPlayer.hand.find((t) => t.id === winId);
+        actions.push({
+          id: 'win_okey',
+          label: winTile?.isRealOkey ? '🌟 Okeyle Bitir!' : '🏆 Eli Bitir!',
+          mobileCls: 'emerald',
+          color: '#059669',
+          onClick: () => this.dispatchOkeyDiscard(winId)
+        });
+      }
+
+      if (selTile) {
+        const penInfo = highlights.penaltyMap.get(selTile.id) || { willPenalize: false };
+        actions.push({
+          id: 'discard_selected',
+          label: penInfo.willPenalize
+            ? `🚨 At (+${penInfo.penaltyPoints} CEZA)`
+            : `🗑️ At (${selTile.isFakeOkey ? 'Sahte' : selTile.number})`,
+          mobileCls: penInfo.willPenalize ? 'danger' : 'gold',
+          color: penInfo.willPenalize ? '#dc2626' : '#b45309',
+          onClick: () => this.dispatchOkeyDiscard(selTile.id)
+        });
+      }
+    }
+
+    return actions;
+  }
+
+  syncOkeyVRButtons() {
+    if (!this.scene) return;
+    if (this.currentGameType !== 'OKEY' && this.currentGameType !== 'OKEY101') return;
+    const actions = this.getOkeyAvailableActions();
+    if (actions.length > 0) {
+      this.scene.showOkeyActionButtonsInVR(actions);
+    } else {
+      this.scene.clearVRButtons();
+    }
+  }
+
+  render101OpenedPersWithHighlights() {
+    if (!this.scene || this.currentGameType !== 'OKEY101' || !this.gameEngine) return;
+    const mySeat = this.getMySeat();
+    const myPlayer = this.getMyPlayer();
+    const highlightSet = new Set();
+
+    if (this.gameEngine.gameState === 'PLAYING' && this.gameEngine.currentTurn === mySeat && this.gameEngine.turnPhase === 'DISCARD' && myPlayer?.hasOpened) {
+      const selTile =
+        this.selectedTileIndex >= 0 && Array.isArray(myPlayer.hand)
+          ? myPlayer.hand[this.selectedTileIndex] || null
+          : null;
+      if (selTile) {
+        (this.gameEngine.findMeldTargetsForTile?.(selTile) || []).forEach((t) => highlightSet.add(t.perIndex));
+      } else {
+        (this.gameEngine.findMeldableTiles?.(mySeat) || []).forEach((m) =>
+          (m.targets || []).forEach((t) => highlightSet.add(t.perIndex))
+        );
+      }
+      (this.gameEngine.findReplaceableOkeyTargets?.(mySeat) || []).forEach((r) => highlightSet.add(r.perIndex));
+    }
+    this.scene.render101OpenedPers(this.gameEngine.tableOpenedPers || [], Array.from(highlightSet));
+  }
+
+  handle101TablePerClick(perIndex) {
+    if (this.currentGameType !== 'OKEY101' || !this.gameEngine) return;
+    const mySeat = this.getMySeat();
+    const myPlayer = this.getMyPlayer();
+    if (this.gameEngine.gameState !== 'PLAYING' || this.gameEngine.currentTurn !== mySeat || this.gameEngine.turnPhase !== 'DISCARD') {
+      return;
+    }
+    if (!myPlayer?.hasOpened) {
+      this.appendLog('⚠️ Masadaki perlere taş işlemek için önce elinizi açmalısınız.');
+      return;
+    }
+
+    const selTile = this.selectedTileIndex >= 0 ? myPlayer.hand[this.selectedTileIndex] : null;
+    if (selTile) {
+      // Check if clicking this per steals a real Okey with selTile OR melds selTile onto perIndex
+      const stealTargets = this.gameEngine.findReplaceableOkeyTargets?.(mySeat) || [];
+      const matchingSteal = stealTargets.find((s) => s.perIndex === perIndex && s.replacementTile.id === selTile.id);
+      if (matchingSteal) {
+        this.dispatchOkey101StealOkey(perIndex, selTile.id);
+        return;
+      }
+      if (this.gameEngine.canMeldTileToPer?.(selTile, this.gameEngine.tableOpenedPers?.[perIndex])?.ok) {
+        this.dispatchOkey101Meld(selTile.id, perIndex);
+        return;
+      }
+    }
+
+    // Fallback without needing selection: steal replaceable Okey on clicked per or meld any fitting tile onto clicked per
+    const anySteal = (this.gameEngine.findReplaceableOkeyTargets?.(mySeat) || []).find((s) => s.perIndex === perIndex);
+    if (anySteal) {
+      this.dispatchOkey101StealOkey(perIndex, anySteal.replacementTile.id);
+      return;
+    }
+    const meldables = this.gameEngine.findMeldableTiles?.(mySeat) || [];
+    const matchMeld = meldables.find((m) => (m.targets || []).some((t) => t.perIndex === perIndex));
+    if (matchMeld) {
+      this.dispatchOkey101Meld(matchMeld.tile.id, perIndex);
+    }
+  }
+
+  handleTileDropToPer(draggedTile, perIndex) {
+    if (this.currentGameType !== 'OKEY101' || !this.gameEngine || !draggedTile) return;
+    const mySeat = this.getMySeat();
+    const myPlayer = this.getMyPlayer();
+    if (!myPlayer?.hasOpened || this.gameEngine.currentTurn !== mySeat || this.gameEngine.turnPhase !== 'DISCARD') {
+      this.renderMyOkeyIstaka(-1, this.canAutoSort());
+      return;
+    }
+    const stealTargets = this.gameEngine.findReplaceableOkeyTargets?.(mySeat) || [];
+    const steal = stealTargets.find((s) => s.perIndex === perIndex && s.replacementTile.id === draggedTile.id);
+    if (steal) {
+      this.dispatchOkey101StealOkey(perIndex, draggedTile.id);
+      return;
+    }
+    if (this.gameEngine.canMeldTileToPer?.(draggedTile, this.gameEngine.tableOpenedPers?.[perIndex])?.ok) {
+      this.dispatchOkey101Meld(draggedTile.id, perIndex);
+    } else {
+      this.appendLog('⚠️ Bu taş seçilen pere işlenemiyor.');
+      this.renderMyOkeyIstaka(-1, this.canAutoSort());
+    }
+  }
+
   renderMyOkeyIstaka(recIdx = -1, allowAutoSort = this.canAutoSort()) {
     const myPlayer = this.getMyPlayer();
     const highlights = this.getOkeyTileHighlights();
@@ -2240,12 +2612,59 @@ class AppManager {
       this.scene.renderPlayerIstaka(myPlayer.hand || [], recIdx, allowAutoSort, highlights);
     }
 
+    const mySeat = this.getMySeat();
+    const isMyTurn =
+      this.gameEngine?.gameState === 'PLAYING' &&
+      this.gameEngine?.currentTurn === mySeat &&
+      this.gameEngine?.turnPhase === 'DISCARD';
+
+    if (this.currentGameType === 'OKEY101') {
+      const opts =
+        !myPlayer?.hasOpened && isMyTurn && this.gameEngine?.getOpeningOptions
+          ? this.gameEngine.getOpeningOptions(mySeat)
+          : null;
+      const stealCount =
+        myPlayer?.hasOpened && isMyTurn && this.gameEngine?.findReplaceableOkeyTargets
+          ? this.gameEngine.findReplaceableOkeyTargets(mySeat).length
+          : 0;
+      const newPersCount =
+        myPlayer?.hasOpened && isMyTurn
+          ? (myPlayer.openedType === 'CIFT'
+              ? this.gameEngine.findPairsInHand?.(myPlayer.hand)?.length || 0
+              : this.gameEngine.findBestPersInHand?.(myPlayer.hand)?.length || 0)
+          : 0;
+
+      if (this.dom.btnOpen101) {
+        this.dom.btnOpen101.style.display = opts?.canOpenSeri ? 'inline-flex' : 'none';
+        if (opts?.canOpenSeri) this.dom.btnOpen101.innerHTML = `<span>🌟</span> El Aç (${opts.totalPoints})`;
+      }
+      if (this.dom.btnOpenPairs) {
+        this.dom.btnOpenPairs.style.display = opts?.canOpenPairs ? 'inline-flex' : 'none';
+        if (opts?.canOpenPairs) this.dom.btnOpenPairs.innerHTML = `<span>👥</span> 5 Çift Aç (${opts.pairCount})`;
+      }
+      if (this.dom.btnLayPers) {
+        this.dom.btnLayPers.style.display = newPersCount > 0 ? 'inline-flex' : 'none';
+        if (newPersCount > 0) this.dom.btnLayPers.innerHTML = `<span>⬇️</span> Per İndir (${newPersCount})`;
+      }
+      if (this.dom.btnStealOkey) {
+        this.dom.btnStealOkey.style.display = stealCount > 0 ? 'inline-flex' : 'none';
+        if (stealCount > 0) this.dom.btnStealOkey.innerHTML = `<span>🃏</span> Okey Al (${stealCount})`;
+      }
+      if (this.dom.btnGosterge) {
+        this.dom.btnGosterge.style.display = 'none';
+      }
+    } else {
+      if (this.dom.btnOpen101) this.dom.btnOpen101.style.display = 'none';
+      if (this.dom.btnOpenPairs) this.dom.btnOpenPairs.style.display = 'none';
+      if (this.dom.btnLayPers) this.dom.btnLayPers.style.display = 'none';
+      if (this.dom.btnStealOkey) this.dom.btnStealOkey.style.display = 'none';
+      if (this.dom.btnGosterge) {
+        const canGost = this.currentGameType === 'OKEY' && Boolean(this.gameEngine?.canDeclareGosterge?.(mySeat));
+        this.dom.btnGosterge.style.display = canGost ? 'inline-flex' : 'none';
+      }
+    }
+
     if (this.dom.btnMeldTiles) {
-      const mySeat = this.getMySeat();
-      const isMyTurn =
-        this.gameEngine?.gameState === 'PLAYING' &&
-        this.gameEngine?.currentTurn === mySeat &&
-        this.gameEngine?.turnPhase === 'DISCARD';
       if (this.currentGameType === 'OKEY101' && myPlayer?.hasOpened && isMyTurn && highlights.meldIds.size > 0) {
         this.dom.btnMeldTiles.style.display = 'inline-flex';
         this.dom.btnMeldTiles.innerHTML = `<span>✨</span> Taş İşle (${highlights.meldIds.size})`;
@@ -2256,6 +2675,9 @@ class AppManager {
         this.dom.btnMeldTiles.style.display = 'none';
       }
     }
+
+    this.render101OpenedPersWithHighlights();
+    this.syncOkeyVRButtons();
     return highlights;
   }
 
@@ -2463,9 +2885,14 @@ class AppManager {
       this.renderOkeyDiscardsHelper();
 
       if (data.playerIndex === mySeat && myPlayer) {
-        const { totalPoints } = this.gameEngine.calculateHandPerPoints(myPlayer);
-        const canOpen = !myPlayer.hasOpened && totalPoints >= 101;
-        this.updateOkey101HUD(`🌟 Taş çektiniz. Per Puanınız: ${totalPoints} ${canOpen ? '(Açabilirsiniz!)' : ''}`);
+        const opts = this.gameEngine.getOpeningOptions?.(mySeat) || { totalPoints: 0, canOpenSeri: false, canOpenPairs: false, pairCount: 0 };
+        const canOpen = Boolean(opts.canOpenSeri || opts.canOpenPairs);
+        const hintParts = [];
+        if (opts.canOpenSeri) hintParts.push(`101 Aç (${opts.totalPoints}p)`);
+        if (opts.canOpenPairs) hintParts.push(`5 Çift (${opts.pairCount})`);
+        this.updateOkey101HUD(
+          `🌟 Taş çektiniz. Per: ${opts.totalPoints}p / Çift: ${opts.pairCount}${hintParts.length ? ` • ${hintParts.join(' veya ')}` : ''}`
+        );
         this.showOkey101DiscardUI(canOpen);
       } else {
         this.updateOkey101HUD(`${this.gameEngine.players[data.playerIndex]?.name} taş çekti.`);
@@ -2476,15 +2903,31 @@ class AppManager {
       soundFx.playTrumpFanfare();
       this.triggerVictoryCelebration(0.5);
       this.renderMyOkeyIstaka(-1, this.canAutoSort());
-      this.scene.render101OpenedPers(this.gameEngine.tableOpenedPers);
-      this.updateOkey101HUD(`${this.gameEngine.players[data.playerIndex]?.name} ELİNİ AÇTI (${data.totalPoints} Puan)!`);
+      this.updateOkey101HUD(
+        data.mode === 'CIFT'
+          ? `${this.gameEngine.players[data.playerIndex]?.name} 5 ÇİFT İLE ELİNİ AÇTI!`
+          : `${this.gameEngine.players[data.playerIndex]?.name} ELİNİ AÇTI (${data.totalPoints} Puan)!`
+      );
       this.updateAIAdvisor();
-      this.syncHostStateToGuests({ type: 'hand_opened', playerIndex: data.playerIndex });
+      this.syncHostStateToGuests({ type: 'hand_opened', playerIndex: data.playerIndex, mode: data.mode });
+    } else if (event === 'pers_laid_down') {
+      soundFx.playOkeyTileSlide();
+      this.renderMyOkeyIstaka(-1, this.canAutoSort());
+      this.scene.renderOpponentIstakas(this.toVisualArray(this.gameEngine.players));
+      this.updateOkey101HUD(`${this.gameEngine.players[data.playerIndex]?.name} masaya yeni per indirdi!`);
+      this.updateAIAdvisor();
+      this.syncHostStateToGuests({ type: 'pers_laid_down', playerIndex: data.playerIndex });
+    } else if (event === 'okey_stolen') {
+      soundFx.playPistiChime();
+      this.renderMyOkeyIstaka(-1, this.canAutoSort());
+      this.scene.renderOpponentIstakas(this.toVisualArray(this.gameEngine.players));
+      this.updateOkey101HUD(`🌟 ${this.gameEngine.players[data.playerIndex]?.name} yerdeki OKEY'i aldı!`);
+      this.updateAIAdvisor();
+      this.syncHostStateToGuests({ type: 'okey_stolen', playerIndex: data.playerIndex });
     } else if (event === 'tile_melded') {
       soundFx.playOkeyTileSlide();
       this.renderMyOkeyIstaka(-1, this.canAutoSort());
       this.scene.renderOpponentIstakas(this.toVisualArray(this.gameEngine.players));
-      this.scene.render101OpenedPers(this.gameEngine.tableOpenedPers);
       this.updateOkey101HUD(`${this.gameEngine.players[data.playerIndex]?.name} pere taş işledi!`);
       this.updateAIAdvisor();
       this.syncHostStateToGuests({ type: 'tile_melded', playerIndex: data.playerIndex, tile: data.tile });
@@ -2518,12 +2961,14 @@ class AppManager {
       } else {
         this.updateOkey101HUD(`${this.gameEngine.players[data.currentTurn]?.name} düşünüyor...`);
         this.hideActionPanel();
-        this.scene.clearVRButtons();
       }
+      this.syncOkeyVRButtons();
       this.updateAIAdvisor();
       this.syncHostStateToGuests({ type: 'turn_changed', currentTurn: data.currentTurn });
     } else if (event === 'round_ended') {
       this.updateOkey101HUD('101 Eli Tamamlandı! Cezalar hesaplandı.');
+      this.renderMyOkeyIstaka(-1, false);
+      this.showRoundEndUI('101 Okey Eli Tamamlandı — Cezalar Yazboza İşlendi');
       this.updateAIAdvisor();
       this.syncHostStateToGuests({ type: 'round_ended' });
     } else if (event === 'match_winner') {
@@ -2567,16 +3012,26 @@ class AppManager {
       }
     }
 
-    const { totalPoints } = myPlayer ? this.gameEngine.calculateHandPerPoints(myPlayer) : { totalPoints: 0 };
-    const canOpen = myPlayer ? !myPlayer.hasOpened && totalPoints >= 101 : false;
+    const opts = myPlayer && this.gameEngine.getOpeningOptions
+      ? this.gameEngine.getOpeningOptions(this.getMySeat())
+      : { totalPoints: 0, canOpenSeri: false, canOpenPairs: false, pairCount: 0 };
 
-    if (canOpen) {
+    if (opts.canOpenSeri) {
       const openHandBtn = document.createElement('button');
       openHandBtn.className = 'action-chip';
       openHandBtn.style.background = '#d97706';
-      openHandBtn.textContent = `🌟 Elini Aç (${totalPoints} Puan)`;
-      openHandBtn.onclick = () => this.dispatchOkey101Open();
+      openHandBtn.textContent = `🌟 Elini Aç (${opts.totalPoints} Puan)`;
+      openHandBtn.onclick = () => this.dispatchOkey101Open('SERI');
       this.dom.actionButtonsContainer.appendChild(openHandBtn);
+    }
+
+    if (opts.canOpenPairs) {
+      const openPairsBtn = document.createElement('button');
+      openPairsBtn.className = 'action-chip';
+      openPairsBtn.style.background = '#7e22ce';
+      openPairsBtn.textContent = `👥 5 Çift İle Aç (${opts.pairCount})`;
+      openPairsBtn.onclick = () => this.dispatchOkey101Open('CIFT');
+      this.dom.actionButtonsContainer.appendChild(openPairsBtn);
     }
 
     if (this.isMobileHandMode()) {
@@ -2585,23 +3040,26 @@ class AppManager {
       this.dom.actionPanel.classList.add('show');
     }
 
-    // Exact signature match with scene.js!
-    if (canDraw) {
-      this.scene.showOkey101DrawButtonsInVR(
-        canDrawDiscard,
-        topTileName,
-        () => this.dispatchOkeyDrawStack(),
-        () => this.dispatchOkeyDrawDiscard(),
-        canOpen,
-        totalPoints,
-        () => this.dispatchOkey101Open()
-      );
-    }
+    this.syncOkeyVRButtons();
   }
 
   showOkey101DiscardUI(canOpen) {
     const mySeat = this.getMySeat();
     const myPlayer = this.getMyPlayer();
+    const opts =
+      !myPlayer?.hasOpened && this.gameEngine?.getOpeningOptions
+        ? this.gameEngine.getOpeningOptions(mySeat)
+        : { canOpenSeri: false, canOpenPairs: false, totalPoints: 0, pairCount: 0 };
+    const stealTargets =
+      myPlayer?.hasOpened && this.gameEngine?.findReplaceableOkeyTargets
+        ? this.gameEngine.findReplaceableOkeyTargets(mySeat)
+        : [];
+    const newPersCount =
+      myPlayer?.hasOpened
+        ? (myPlayer.openedType === 'CIFT'
+            ? this.gameEngine.findPairsInHand?.(myPlayer.hand)?.length || 0
+            : this.gameEngine.findBestPersInHand?.(myPlayer.hand)?.length || 0)
+        : 0;
     const meldables =
       myPlayer?.hasOpened && this.gameEngine?.findMeldableTiles
         ? this.gameEngine.findMeldableTiles(mySeat)
@@ -2612,13 +3070,40 @@ class AppManager {
         : 'Istakadan Atılacak Taşı Seçin (veya sağdaki tepsiye sürükleyin):';
     this.dom.actionButtonsContainer.innerHTML = '';
 
-    if (canOpen) {
+    if (opts.canOpenSeri || (canOpen && !opts.canOpenPairs)) {
       const openHandBtn = document.createElement('button');
       openHandBtn.className = 'action-chip';
       openHandBtn.style.background = '#d97706';
-      openHandBtn.textContent = '🌟 Elini Aç (101)';
-      openHandBtn.onclick = () => this.dispatchOkey101Open();
+      openHandBtn.textContent = `🌟 Elini Aç (${opts.totalPoints || 101} Puan)`;
+      openHandBtn.onclick = () => this.dispatchOkey101Open('SERI');
       this.dom.actionButtonsContainer.appendChild(openHandBtn);
+    }
+
+    if (opts.canOpenPairs) {
+      const openPairsBtn = document.createElement('button');
+      openPairsBtn.className = 'action-chip';
+      openPairsBtn.style.background = '#7e22ce';
+      openPairsBtn.textContent = `👥 5 Çift Aç (${opts.pairCount})`;
+      openPairsBtn.onclick = () => this.dispatchOkey101Open('CIFT');
+      this.dom.actionButtonsContainer.appendChild(openPairsBtn);
+    }
+
+    if (stealTargets.length > 0) {
+      const stealBtn = document.createElement('button');
+      stealBtn.className = 'action-chip';
+      stealBtn.style.background = '#ca8a04';
+      stealBtn.textContent = `🃏 Yerdeki Okeyi Al (${stealTargets.length})`;
+      stealBtn.onclick = () => this.dispatchOkey101StealOkey();
+      this.dom.actionButtonsContainer.appendChild(stealBtn);
+    }
+
+    if (newPersCount > 0) {
+      const layBtn = document.createElement('button');
+      layBtn.className = 'action-chip';
+      layBtn.style.background = '#0284c7';
+      layBtn.textContent = `⬇️ Yeni Per İndir (${newPersCount})`;
+      layBtn.onclick = () => this.dispatchOkey101LayPers();
+      this.dom.actionButtonsContainer.appendChild(layBtn);
     }
 
     if (meldables.length > 0) {
@@ -2653,6 +3138,8 @@ class AppManager {
     } else {
       this.dom.actionPanel.classList.remove('show');
     }
+
+    this.syncOkeyVRButtons();
   }
 
   updateOkey101HUD(customStatus = null) {
@@ -2743,12 +3230,18 @@ class AppManager {
       if (data.playerIndex === mySeat) {
         this.updateOkeyHUD('🌟 Taş çektiniz. Istakadan atılacak taşı seçin veya sağa sürükleyin.');
         this.hideActionPanel();
-        this.scene.clearVRButtons();
       } else {
         this.updateOkeyHUD(`${this.gameEngine.players[data.playerIndex]?.name} taş çekti.`);
       }
+      this.syncOkeyVRButtons();
       this.updateAIAdvisor();
       this.syncHostStateToGuests({ type: 'tile_drawn', playerIndex: data.playerIndex });
+    } else if (event === 'gosterge_declared') {
+      soundFx.playTrumpFanfare();
+      this.renderMyOkeyIstaka(-1, this.canAutoSort());
+      this.updateOkeyHUD(`🎯 ${this.gameEngine.players[data.playerIndex]?.name} GÖSTERGE YAPTI (-1)!`);
+      this.updateAIAdvisor();
+      this.syncHostStateToGuests({ type: 'gosterge_declared', playerIndex: data.playerIndex });
     } else if (event === 'penalty_incurred') {
       soundFx.playButtonClick();
       this.updateOkeyHUD(`🚨 ${this.gameEngine.players[data.playerIndex]?.name}: +${data.points} Ceza!`);
@@ -2778,12 +3271,14 @@ class AppManager {
       } else {
         this.updateOkeyHUD(`${this.gameEngine.players[data.currentTurn]?.name} düşünüyor...`);
         this.hideActionPanel();
-        this.scene.clearVRButtons();
+        this.syncOkeyVRButtons();
       }
       this.updateAIAdvisor();
       this.syncHostStateToGuests({ type: 'turn_changed', currentTurn: data.currentTurn });
     } else if (event === 'round_ended') {
       this.updateOkeyHUD('El Tamamlandı!');
+      this.renderMyOkeyIstaka(-1, false);
+      this.showRoundEndUI('Okey Eli Tamamlandı — Skorlar Yazboza İşlendi');
       this.updateAIAdvisor();
       this.syncHostStateToGuests({ type: 'round_ended' });
     } else if (event === 'match_winner') {
@@ -2823,17 +3318,22 @@ class AppManager {
       this.dom.actionButtonsContainer.appendChild(drawDiscardBtn);
     }
 
+    if (this.gameEngine.canDeclareGosterge?.(this.getMySeat())) {
+      const gostBtn = document.createElement('button');
+      gostBtn.className = 'action-chip';
+      gostBtn.style.background = '#d97706';
+      gostBtn.textContent = '🎯 Gösterge Yap (-1)';
+      gostBtn.onclick = () => this.dispatchOkeyDeclareGosterge();
+      this.dom.actionButtonsContainer.appendChild(gostBtn);
+    }
+
     if (this.isMobileHandMode()) {
       this.hideActionPanel();
     } else {
       this.dom.actionPanel.classList.add('show');
     }
 
-    this.scene.showOkeyDrawButtonsInVR(
-      canDrawDiscard,
-      () => this.dispatchOkeyDrawStack(),
-      () => this.dispatchOkeyDrawDiscard()
-    );
+    this.syncOkeyVRButtons();
   }
 
   // --- ISTAKA ARRANGEMENT & REAL-LIFE DRAG-DROP ---
@@ -3094,6 +3594,8 @@ class AppManager {
       this.setSelectedTile(tileIndex);
       soundFx.playButtonClick();
       this.scene.highlightTileOnRack(tileIndex);
+      this.render101OpenedPersWithHighlights();
+      this.syncOkeyVRButtons();
       this.showTileSelectionActions(tile);
     } else if (this.selectedTileIndex === tileIndex) {
       if (this.gameEngine.turnPhase === 'DISCARD' && this.gameEngine.currentTurn === mySeat) {
@@ -3521,6 +4023,57 @@ class AppManager {
     );
   }
 
+  showRoundEndUI(titleText = 'El Tamamlandı — Skorlar Güncellendi') {
+    if (!this.gameEngine) return;
+    const canStartNext = !this.isMultiplayerGuest();
+
+    if (!this.isMobileHandMode()) {
+      this.dom.actionTitle.textContent = titleText;
+      this.dom.actionButtonsContainer.innerHTML = '';
+
+      if (canStartNext) {
+        const nextBtn = document.createElement('button');
+        nextBtn.className = 'action-chip';
+        nextBtn.style.background = '#059669';
+        nextBtn.textContent = '▶️ Yeni Ele Başla';
+        nextBtn.onclick = () => {
+          this.hideActionPanel();
+          this.gameEngine?.startNewRound();
+        };
+        this.dom.actionButtonsContainer.appendChild(nextBtn);
+      }
+
+      const sbBtn = document.createElement('button');
+      sbBtn.className = 'action-chip';
+      sbBtn.textContent = '📋 Skor Tablosu';
+      sbBtn.onclick = () => {
+        this.dom.scoreboardPanel?.classList.remove('hidden');
+        this.renderScoreboard();
+      };
+      this.dom.actionButtonsContainer.appendChild(sbBtn);
+
+      const leaveBtn = document.createElement('button');
+      leaveBtn.className = 'action-chip pass';
+      leaveBtn.textContent = '🚪 Oyundan Ayrıl';
+      leaveBtn.onclick = () => this.leaveCurrentGame(true);
+      this.dom.actionButtonsContainer.appendChild(leaveBtn);
+
+      this.dom.actionPanel.classList.add('show');
+    } else {
+      this.hideActionPanel();
+    }
+
+    this.scene?.showRoundEndButtonsInVR?.(
+      '▶️ Sonraki El',
+      canStartNext,
+      () => {
+        this.hideActionPanel();
+        this.gameEngine?.startNewRound();
+      },
+      () => this.leaveCurrentGame(true)
+    );
+  }
+
   leaveCurrentGame(skipConfirm = false) {
     if (
       !skipConfirm &&
@@ -3712,6 +4265,7 @@ class AppManager {
       this.syncHostStateToGuests({ type: 'pile_captured', playerIndex: data.playerIndex });
     } else if (event === 'round_ended') {
       this.updatePistiHUD('El Bitti! Skorlar güncellendi.');
+      this.showRoundEndUI('Pişti Eli Tamamlandı — Skorlar Güncellendi');
       this.updateAIAdvisor();
       this.syncHostStateToGuests({ type: 'round_ended' });
     } else if (event === 'match_winner') {
@@ -3786,7 +4340,8 @@ class AppManager {
     if (this.currentGameType === 'BATAK') {
       if (!this.gameEngine.isCardPlayable(mySeat, card.id)) {
         soundFx.playButtonClick();
-        this.appendLog('⚠️ Kural ihlali: Bu kartı oynayamazsınız!');
+        const reason = this.gameEngine.getIllegalCardReason?.(mySeat, card.id);
+        this.appendLog(`⚠️ Kural ihlali: ${reason || 'Bu kartı oynayamazsınız!'}`);
         return;
       }
       this.dispatchPlayCard(card.id);
