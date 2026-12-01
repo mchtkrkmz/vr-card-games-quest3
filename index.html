@@ -475,6 +475,9 @@
           </div>
 
           <!-- Common Game Actions -->
+          <button id="btn-manage-players" class="glass-btn" style="display: none;" title="Masadaki Oyuncuları Yönet / Oyundan At">
+            <span>👥</span> Masa
+          </button>
           <button id="btn-scoreboard" class="glass-btn" title="Her Elin Skor Tablosunu (Yazboz) Göster/Gizle">
             <span>📋</span> Skorlar
           </button>
@@ -797,6 +800,20 @@
           <span>🏠</span> Ana Menüye Dön
         </button>
       </div>
+    </div>
+  </div>
+
+  <!-- Room Players / Host Kick Management Modal -->
+  <div id="room-players-modal" class="modal-overlay hidden">
+    <div class="modal-card interactive" style="max-width: 440px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.15); padding-bottom: 10px; margin-bottom: 14px;">
+        <h2 style="margin: 0; font-size: 1.15rem;">👥 Masadaki Oyuncular</h2>
+        <button id="btn-close-room-players" class="glass-btn" type="button" style="padding: 4px 10px; font-size: 0.84rem;">✕</button>
+      </div>
+      <p class="modal-desc" style="margin-bottom: 12px; font-size: 0.84rem;">
+        Masa sahibi olarak istemediğiniz oyuncuyu masadan çıkarabilirsiniz (yerine bot geçer).
+      </p>
+      <div id="room-players-list" class="room-players-list"></div>
     </div>
   </div>
 

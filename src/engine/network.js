@@ -492,6 +492,34 @@ export class NetworkManager {
           seatIndex: msg.seatIndex,
           clientId: msg.clientId,
           playerName: msg.playerName,
+          kicked: Boolean(msg.kicked),
+        });
+        break;
+      }
+
+      case 'PLAYER_KICKED': {
+        this.emit('player_kicked', {
+          seatIndex: msg.seatIndex,
+          clientId: msg.clientId,
+          playerName: msg.playerName,
+        });
+        break;
+      }
+
+      case 'KICKED_FROM_ROOM': {
+        if (this.transportMode === 'p2p') {
+          this._cleanupP2P();
+          this.serverConnected = true;
+          this.serverStatus = 'connected';
+        }
+        this.isConnected = false;
+        this.isHost = false;
+        this.roomCode = null;
+        this.roomPlayers = [];
+        this.localPlayerId = 0;
+        this.emit('kicked_from_room', {
+          reason: msg.reason || 'Masa sahibi tarafından oyundan çıkarıldınız.',
+          roomCode: msg.roomCode || null,
         });
         break;
       }
@@ -1006,6 +1034,63 @@ export class NetworkManager {
       type,
       targetClientId,
       payload,
+    });
+  }
+
+  kickPlayer(targetClientId, reason = 'Masa sahibi tarafından oyundan çıkarıldınız.') {
+    if (!this.isHost || !this.isConnected || !targetClientId || targetClientId === this.clientId) {
+      return false;
+    }
+
+    if (this.transportMode === 'p2p') {
+      const departing = this.roomPlayers.find((p) => p.clientId === targetClientId);
+      if (!departing) return false;
+
+      const conn = this._p2pGuestConns.get(targetClientId);
+      this._p2pGuestConns.delete(targetClientId);
+      if (conn && conn.open) {
+        try {
+          conn.send({
+            type: 'KICKED_FROM_ROOM',
+            roomCode: this.roomCode,
+            reason,
+          });
+        } catch {}
+        setTimeout(() => {
+          try {
+            conn.close();
+          } catch {}
+        }, 120);
+      }
+
+      this.roomPlayers = this.roomPlayers.filter((p) => p.clientId !== targetClientId);
+      const roomObj = this._buildP2PRoomObj();
+      this._p2pBroadcastToGuests({
+        type: 'PLAYER_KICKED',
+        seatIndex: departing.seatIndex,
+        clientId: targetClientId,
+        playerName: departing.name,
+      });
+      this._p2pBroadcastToGuests({ type: 'ROOM_UPDATE', room: roomObj });
+
+      this.emit('player_kicked', {
+        seatIndex: departing.seatIndex,
+        clientId: targetClientId,
+        playerName: departing.name,
+      });
+      this.emit('room_updated', {
+        players: this.roomPlayers,
+        gameType: this.gameType,
+        maxPlayers: this.maxPlayers,
+        hostId: this.clientId,
+      });
+      return true;
+    }
+
+    return this._send({
+      type: 'KICK_PLAYER',
+      targetClientId,
+      reason,
     });
   }
 

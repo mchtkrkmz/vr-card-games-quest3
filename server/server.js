@@ -438,6 +438,47 @@ export async function startGameServer(options = {}) {
         break;
       }
 
+      case 'KICK_PLAYER': {
+        const room = rooms.get(client.roomCode);
+        if (!room || room.hostId !== client.clientId) return;
+        const targetId = msg.targetClientId ? String(msg.targetClientId) : null;
+        const targetSeat = typeof msg.seatIndex === 'number' ? msg.seatIndex : null;
+        const targetPlayer = room.players.find(
+          (p) => (targetId && p.clientId === targetId) || (targetSeat !== null && p.seatIndex === targetSeat)
+        );
+        if (!targetPlayer || targetPlayer.clientId === room.hostId) return;
+
+        room.players = room.players.filter((p) => p.clientId !== targetPlayer.clientId);
+        const targetClient = clients.get(targetPlayer.clientId);
+        const kickReason = String(msg.reason || 'Masa sahibi tarafından oyundan çıkarıldınız.').slice(0, 140);
+        if (targetClient) {
+          targetClient.roomCode = null;
+          sendJson(targetClient.ws, {
+            type: 'KICKED_FROM_ROOM',
+            roomCode: room.code,
+            reason: kickReason,
+          });
+        }
+
+        broadcastToRoom(room, {
+          type: 'PLAYER_KICKED',
+          seatIndex: targetPlayer.seatIndex,
+          clientId: targetPlayer.clientId,
+          playerName: targetPlayer.name,
+        });
+        if (room.started) {
+          broadcastToRoom(room, {
+            type: 'PLAYER_DISCONNECTED',
+            seatIndex: targetPlayer.seatIndex,
+            clientId: targetPlayer.clientId,
+            playerName: targetPlayer.name,
+            kicked: true,
+          });
+        }
+        broadcastRoomUpdate(room);
+        break;
+      }
+
       case 'START_GAME': {
         const room = rooms.get(client.roomCode);
         if (!room || room.hostId !== client.clientId) return;

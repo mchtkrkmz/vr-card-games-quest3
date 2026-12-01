@@ -229,8 +229,15 @@ export function computeResponsiveCameraConfig(width, height, gameType = 'BATAK',
 export class VRCardScene {
   constructor(containerElement) {
     this.container = containerElement;
-    this.width = window.innerWidth;
-    this.height = window.innerHeight;
+    this.width = window.visualViewport?.width || window.innerWidth;
+    this.height = window.visualViewport?.height || window.innerHeight;
+    this.isMobilePerf =
+      typeof window !== 'undefined' &&
+      (window.matchMedia?.('(pointer: coarse)')?.matches ||
+        /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || ''));
+    this.pausedForLobby = false;
+    this._mobileFrameCounter = 0;
+    this._lastMobileRenderAt = 0;
 
     // Core Three.js components
     this.scene = null;
@@ -398,14 +405,18 @@ export class VRCardScene {
     this.cameraRig.add(this.camera);
     this.applyResponsiveCamera();
 
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: !this.isMobilePerf,
+      alpha: true,
+      powerPreference: 'high-performance'
+    });
     this.renderer.setClearColor(0xdad4c8, 1);
     this.renderer.setSize(this.width, this.height);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.isMobilePerf ? 1.15 : 1.5));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.20;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = !this.isMobilePerf;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.xr.enabled = true;
     this.renderer.domElement.style.touchAction = 'none';
@@ -427,14 +438,17 @@ export class VRCardScene {
     this.mrShadowCatcher.visible = false;
     this.scene.add(this.mrShadowCatcher);
 
-    // Lightweight procedural studio/kıraathane environment reflection map
-    this.buildEnvironmentReflection();
+    // Lightweight procedural studio/kıraathane environment reflection map (skipped on mobile phones for instant load)
+    if (!this.isMobilePerf) {
+      this.buildEnvironmentReflection();
+    }
 
     // Dual WebXR Launcher Bar: VR (Kıraathane) & Mixed Reality (Passthrough)
     this.buildXRLauncherBar();
 
     this.renderer.xr.addEventListener('sessionstart', () => {
       this.isVRActive = true;
+      this.pausedForLobby = false;
       this.mobileHandDockActive = false;
       const isMR = this.pendingXRMode === 'mr';
       this.xrMode = isMR ? 'mr' : 'vr';
@@ -603,9 +617,9 @@ export class VRCardScene {
     this.tableSpot = new THREE.SpotLight(0xfffaf0, 3.6, 12, Math.PI / 2.2, 0.65, 1.0);
     this.tableSpot.position.set(0, 2.75, 0);
     this.tableSpot.target.position.set(0, 0.8, 0);
-    this.tableSpot.castShadow = true;
-    this.tableSpot.shadow.mapSize.width = 1024;
-    this.tableSpot.shadow.mapSize.height = 1024;
+    this.tableSpot.castShadow = !this.isMobilePerf;
+    this.tableSpot.shadow.mapSize.width = this.isMobilePerf ? 512 : 1024;
+    this.tableSpot.shadow.mapSize.height = this.isMobilePerf ? 512 : 1024;
     this.scene.add(this.tableSpot);
     this.scene.add(this.tableSpot.target);
 
@@ -4571,14 +4585,32 @@ export class VRCardScene {
     this.animatingMeshes.push(animObj);
   }
 
+  setPausedForLobby(paused) {
+    this.pausedForLobby = Boolean(paused);
+    if (!this.pausedForLobby) {
+      this.onWindowResize();
+    }
+  }
+
   onWindowResize() {
-    this.width = window.innerWidth;
-    this.height = window.innerHeight;
+    this.width = window.visualViewport?.width || window.innerWidth;
+    this.height = window.visualViewport?.height || window.innerHeight;
     this.applyResponsiveCamera();
-    this.renderer.setSize(this.width, this.height);
+    if (this.renderer) {
+      this.renderer.setSize(this.width, this.height);
+    }
   }
 
   render(time) {
+    if (this.pausedForLobby && !this.isVRActive) return;
+    const now = performance.now();
+
+    // Mobile thermal & FPS throttle: smooth 60fps during animations/drags, ~30fps when idle
+    if (this.isMobilePerf && !this.isVRActive && this.animatingMeshes.length === 0 && !this.dragState.active) {
+      if (now - this._lastMobileRenderAt < 32) return;
+      this._lastMobileRenderAt = now;
+    }
+
     // 0. VR Seated Auto-Calibration, Reticle Hover, Trigger Drag & Thumbstick Navigation
     if (this.isVRActive) {
       const xrCam = this.renderer.xr.getCamera();
@@ -4618,7 +4650,6 @@ export class VRCardScene {
     }
 
     // 2. Animate Kıraathane Human Characters (Breathing, Blinking Eyes, Lip Sync & Glances)
-    const now = performance.now();
     const t = (time || 0) * 0.001;
     const animateChar = (char, speechSeatIdx = -1) => {
       if (char.userData && char.userData.head) {
@@ -4650,13 +4681,16 @@ export class VRCardScene {
       }
     };
     for (let i = 0; i < this.opponentAvatars.length; i++) animateChar(this.opponentAvatars[i], i + 1);
-    for (let i = 0; i < this.backgroundAvatars.length; i++) animateChar(this.backgroundAvatars[i], -1);
+    if (!this.isMobilePerf || this.isVRActive) {
+      for (let i = 0; i < this.backgroundAvatars.length; i++) animateChar(this.backgroundAvatars[i], -1);
+    }
 
     // 2b. Animate Walking Çaycı Hüseyin Patrol & Tea Tray
     this.updateWalkingCayci(now);
 
     // 3. Animate rising tea steam
-    if (this.steamPoints) {
+    const updateSteam = !this.isMobilePerf || this.isVRActive || ((++this._mobileFrameCounter & 1) === 0);
+    if (this.steamPoints && updateSteam) {
       const pos = this.steamPoints.geometry.attributes.position.array;
       for (let i = 1; i < pos.length; i += 3) {
         pos[i] += 0.0006;

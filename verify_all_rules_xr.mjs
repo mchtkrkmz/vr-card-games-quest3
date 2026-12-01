@@ -14,6 +14,7 @@ import { Okey101GameEngine } from './src/engine/okey/okey101Engine.js';
 import { OkeyGameEngine } from './src/engine/okey/okeyEngine.js';
 import { BatakGameEngine } from './src/engine/rules/batak.js';
 import { PistiGameEngine } from './src/engine/rules/pisti.js';
+import { NetworkManager } from './src/engine/network.js';
 
 const ROOT = path.resolve('.');
 
@@ -205,6 +206,8 @@ for (const sym of [
   'onPerClickCallback',
   'onTileDropToPerCallback',
   'handPinchDots',
+  'isMobilePerf',
+  'setPausedForLobby',
 ]) {
   assert(sceneJs.includes(sym), `scene.js missing symbol ${sym}`);
 }
@@ -213,21 +216,65 @@ const mainJs = fs.readFileSync(path.join(ROOT, 'src/main.js'), 'utf8');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const css = fs.readFileSync(path.join(ROOT, 'src/style.css'), 'utf8');
 const sw = fs.readFileSync(path.join(ROOT, 'public/sw.js'), 'utf8');
+const serverJs = fs.readFileSync(path.join(ROOT, 'server/server.js'), 'utf8');
 
 assert(html.includes('id="mobile-action-bar"'), 'mobile-action-bar missing in index.html');
 assert(html.includes('id="btn-open-101"'), 'btn-open-101 missing in index.html');
 assert(html.includes('id="btn-open-pairs"'), 'btn-open-pairs missing in index.html');
 assert(html.includes('id="btn-gosterge"'), 'btn-gosterge missing in index.html');
 assert(html.includes('id="welcome-screen"'), 'welcome-screen missing in index.html');
+assert(html.includes('id="btn-manage-players"'), 'btn-manage-players missing in index.html');
+assert(html.includes('id="room-players-modal"'), 'room-players-modal missing in index.html');
 for (const wId of ['wcard-okey101', 'wcard-okey', 'wcard-batak', 'wcard-pisti', 'welcome-btn-solo', 'welcome-btn-multi', 'welcome-btn-xr-pill']) {
   assert(html.includes(`id="${wId}"`), `${wId} missing in index.html`);
 }
 assert(css.includes('Plus Jakarta Sans') && css.includes('Montserrat'), 'Modern studio fonts missing in style.css');
 assert(css.includes('.welcome-screen'), '.welcome-screen styles missing in style.css');
+assert(css.includes('backdrop-filter: none !important;'), 'Mobile backdrop-filter disable optimization missing in style.css');
+assert(css.includes('.bottom-bar > .interactive'), 'Mobile bottom-bar scroll polish missing in style.css');
+assert(css.includes('.lobby-kick-btn'), 'Host kick button styles missing in style.css');
 assert(mainJs.includes('syncOkeyVRButtons'), 'syncOkeyVRButtons missing in main.js');
 assert(mainJs.includes('getIllegalCardReason'), 'getIllegalCardReason missing in main.js');
 assert(mainJs.includes('showWelcomeScreen') && mainJs.includes('hideWelcomeScreen'), 'Welcome screen lifecycle methods missing in main.js');
 assert(mainJs.includes('this.showWelcomeScreen(true)'), 'App init must open welcome screen instead of jumping straight into Batak');
-assert(sw.includes('vr-kiraathane-v17'), 'Service worker cache must be bumped to v17');
+assert(mainJs.includes('kickRoomPlayer'), 'kickRoomPlayer missing in main.js');
+assert(serverJs.includes("case 'KICK_PLAYER'") && serverJs.includes('KICKED_FROM_ROOM'), 'Server KICK_PLAYER protocol missing in server.js');
+assert(sw.includes('vr-kiraathane-v18'), 'Service worker cache must be bumped to v18');
+
+console.log('6. Verifying Host Kick Player (P2P + Client Events)...');
+const nm = new NetworkManager();
+nm.transportMode = 'p2p';
+nm.isHost = true;
+nm.isConnected = true;
+nm.clientId = 'host_1';
+nm.roomCode = 'ABCD';
+nm.roomPlayers = [
+  { clientId: 'host_1', seatIndex: 0, seat: 0, name: 'Kurucu', isHost: true },
+  { clientId: 'guest_2', seatIndex: 1, seat: 1, name: 'Misafir', isHost: false },
+];
+const sentPackets = [];
+let closedConn = false;
+nm._p2pGuestConns.set('guest_2', {
+  open: true,
+  send: (pkt) => sentPackets.push(pkt),
+  close: () => { closedConn = true; },
+});
+const kickedEvents = [];
+nm.onEvent((ev, data) => kickedEvents.push({ ev, data }));
+
+assert.equal(nm.kickPlayer('host_1'), false, 'Host must not kick self');
+assert.equal(nm.kickPlayer('guest_2', 'Test kick'), true, 'Host kickPlayer should succeed on valid guest');
+assert.equal(nm.roomPlayers.length, 1, 'Kicked guest should be removed from roomPlayers');
+assert(sentPackets.some((p) => p.type === 'KICKED_FROM_ROOM' && p.reason === 'Test kick'), 'Target guest should receive KICKED_FROM_ROOM packet');
+assert(kickedEvents.some((e) => e.ev === 'player_kicked' && e.data.clientId === 'guest_2'), 'player_kicked event should emit locally');
+
+const guestNm = new NetworkManager();
+guestNm.isConnected = true;
+guestNm.roomCode = 'ABCD';
+let guestKickedNotice = null;
+guestNm.onEvent((ev, d) => { if (ev === 'kicked_from_room') guestKickedNotice = d.reason; });
+guestNm._handleServerMessage({ type: 'KICKED_FROM_ROOM', reason: 'Atıldınız', roomCode: 'ABCD' });
+assert.equal(guestNm.isConnected, false, 'Kicked guest must be disconnected from room');
+assert.equal(guestKickedNotice, 'Atıldınız', 'Guest must emit kicked_from_room with reason');
 
 console.log('ALL GAME RULES, ACOUSTICS, HAND TRACKING & VR/MR/MOBILE CHECKS PASSED!');

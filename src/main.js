@@ -207,6 +207,10 @@ class AppManager {
       btnLobbyMic: document.getElementById('btn-lobby-mic'),
       lobbyMicIcon: document.getElementById('lobby-mic-icon'),
       lobbyMicLabel: document.getElementById('lobby-mic-label'),
+      btnManagePlayers: document.getElementById('btn-manage-players'),
+      roomPlayersModal: document.getElementById('room-players-modal'),
+      roomPlayersList: document.getElementById('room-players-list'),
+      btnCloseRoomPlayers: document.getElementById('btn-close-room-players'),
       playedCardsFeed: document.getElementById('played-cards-feed'),
 
       // Voice & PWA Controls
@@ -840,8 +844,13 @@ class AppManager {
     }).catch(() => {});
 
     this.showWelcomeScreen(true);
-    window.addEventListener('resize', () => this.syncMobileHandMode());
-    window.addEventListener('orientationchange', () => setTimeout(() => this.syncMobileHandMode(), 180));
+    const onViewportChange = () => {
+      this.syncMobileHandMode();
+      this.scene?.onWindowResize?.();
+    };
+    window.addEventListener('resize', onViewportChange);
+    window.visualViewport?.addEventListener('resize', onViewportChange);
+    window.addEventListener('orientationchange', () => setTimeout(onViewportChange, 180));
     this.syncMobileHandMode();
   }
 
@@ -1666,7 +1675,18 @@ class AppManager {
       });
     });
 
-    // Scoreboard toggle & Leave game before completion
+    // Scoreboard & Host Room Players Management Modals
+    this.dom.btnManagePlayers?.addEventListener('click', () => {
+      soundFx.playButtonClick();
+      this.renderRoomPlayersModal();
+      this.dom.roomPlayersModal?.classList.remove('hidden');
+    });
+
+    this.dom.btnCloseRoomPlayers?.addEventListener('click', () => {
+      soundFx.playButtonClick();
+      this.dom.roomPlayersModal?.classList.add('hidden');
+    });
+
     this.dom.btnScoreboard?.addEventListener('click', () => {
       soundFx.playButtonClick();
       if (!this.dom.scoreboardPanel) return;
@@ -1775,6 +1795,8 @@ class AppManager {
         this.renderPublicRoomsList();
       } else if (event === 'room_updated') {
         this.renderLobbySlots();
+        this.renderRoomPlayersModal();
+        this.syncHostControlsVisibility();
         spatialVoice.syncPeersWithRoom(data.players);
       } else if (event === 'host_changed') {
         if (data.isMeHost) {
@@ -1783,14 +1805,17 @@ class AppManager {
             this.syncHostStateToGuests({ type: 'host_sync' });
           }
         }
+        this.syncHostControlsVisibility();
         this.renderLobbySlots();
-      } else if (event === 'player_disconnected') {
-        this.appendLog(`⚠️ ${data.playerName || 'Bir oyuncu'} masadan ayrıldı. Koltuğu bot devraldı.`);
+        this.renderRoomPlayersModal();
+      } else if (event === 'player_kicked') {
+        this.appendLog(`🚫 ${data.playerName || 'Bir oyuncu'} masa sahibi tarafından oyundan çıkarıldı.`);
         if (this.isMultiplayerHost() && this.gameEngine && typeof data.seatIndex === 'number') {
           const p = this.gameEngine.players[data.seatIndex];
           if (p) {
             p.isBot = true;
-            p.name = `${p.name} (Bot)`;
+            p.clientId = null;
+            if (!String(p.name || '').includes('(Bot)')) p.name = `${p.name} (Bot)`;
             if (this.gameEngine.gameState === 'BIDDING' && this.gameEngine.bidTurn === p.id) {
               this.gameEngine.checkBidTurn?.();
             } else {
@@ -1801,11 +1826,44 @@ class AppManager {
           }
         }
         this.renderLobbySlots();
+        this.renderRoomPlayersModal();
+        spatialVoice.syncPeersWithRoom(networkManager.roomPlayers || []);
+      } else if (event === 'kicked_from_room') {
+        spatialVoice.closeAllPeers();
+        this.dom.lobbyModal?.classList.add('hidden');
+        this.dom.roomPlayersModal?.classList.add('hidden');
+        this.resetActiveEngine();
+        this.syncHostControlsVisibility();
+        this.showWelcomeScreen(true);
+        const reason = data?.reason || 'Masa sahibi tarafından oyundan çıkarıldınız.';
+        this.appendLog(`🚫 ${reason}`);
+        setTimeout(() => alert(`🚫 ${reason}`), 80);
+      } else if (event === 'player_disconnected') {
+        this.appendLog(`⚠️ ${data.playerName || 'Bir oyuncu'} masadan ayrıldı. Koltuğu bot devraldı.`);
+        if (this.isMultiplayerHost() && this.gameEngine && typeof data.seatIndex === 'number') {
+          const p = this.gameEngine.players[data.seatIndex];
+          if (p) {
+            p.isBot = true;
+            p.clientId = null;
+            if (!String(p.name || '').includes('(Bot)')) p.name = `${p.name} (Bot)`;
+            if (this.gameEngine.gameState === 'BIDDING' && this.gameEngine.bidTurn === p.id) {
+              this.gameEngine.checkBidTurn?.();
+            } else {
+              this.gameEngine.checkTurnAction?.();
+            }
+            this.syncHostStateToGuests({ type: 'player_bot_takeover', seatIndex: p.id });
+            this.refreshCurrentGameViews();
+          }
+        }
+        this.renderLobbySlots();
+        this.renderRoomPlayersModal();
       } else if (event === 'host_disconnected') {
         this.appendLog(`⚠️ ${data.message || 'Sunucu bağlantısı kesildi.'}`);
+        this.syncHostControlsVisibility();
       } else if (event === 'game_started_by_host') {
         this.dom.lobbyModal.classList.add('hidden');
         this.currentGameType = data.gameType || networkManager.gameType;
+        this.syncHostControlsVisibility();
         if (!networkManager.isHost) {
           this.prepareGuestGameView(this.currentGameType);
         }
@@ -2269,6 +2327,19 @@ class AppManager {
             <span class="slot-status">✓ Hazır (${avObj.name})</span>
           </div>
         `;
+        if (networkManager.isHost && !p.isHost && p.clientId) {
+          const kickBtn = document.createElement('button');
+          kickBtn.type = 'button';
+          kickBtn.className = 'lobby-kick-btn';
+          kickBtn.textContent = '🚫 At';
+          kickBtn.title = `${p.name} oyuncusunu odadan çıkar`;
+          kickBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            soundFx.playButtonClick();
+            this.kickRoomPlayer(p.clientId, p.name);
+          });
+          slot.appendChild(kickBtn);
+        }
       } else {
         slot.className = 'lobby-player-slot empty';
         slot.innerHTML = `
@@ -2304,16 +2375,81 @@ class AppManager {
     menuMap[this.currentGameType]?.classList.add('selected');
   }
 
+  syncHostControlsVisibility() {
+    if (this.dom.btnManagePlayers) {
+      const show = this.isMultiplayerHost() && !this.welcomeVisible;
+      this.dom.btnManagePlayers.style.display = show ? 'inline-flex' : 'none';
+    }
+  }
+
+  kickRoomPlayer(clientId, playerName = 'Oyuncu') {
+    if (!this.isMultiplayerHost() || !clientId) return false;
+    const ok = confirm(`"${playerName}" oyuncusunu masadan atmak istediğinize emin misiniz?`);
+    if (!ok) return false;
+    const sent = networkManager.kickPlayer(clientId, `${networkManager.localPlayerName || 'Masa sahibi'} sizi masadan çıkardı.`);
+    if (sent) {
+      this.renderLobbySlots();
+      this.renderRoomPlayersModal();
+    }
+    return sent;
+  }
+
+  renderRoomPlayersModal() {
+    const listEl = this.dom.roomPlayersList;
+    if (!listEl) return;
+    listEl.innerHTML = '';
+
+    const players = networkManager.roomPlayers || [];
+    if (players.length === 0) {
+      listEl.innerHTML = '<div style="color:#94a3b8; font-size:0.86rem; text-align:center; padding:12px;">Masada aktif çok oyunculu üye yok.</div>';
+      return;
+    }
+
+    players.forEach((p) => {
+      const avObj = AVAILABLE_AVATARS.find((a) => a.id === p.avatarId) || AVAILABLE_AVATARS[0];
+      const row = document.createElement('div');
+      row.className = 'room-player-row';
+
+      const info = document.createElement('div');
+      info.className = 'room-player-info';
+      info.innerHTML = `
+        <span style="font-size:1.35rem;">${avObj.icon}</span>
+        <div style="min-width:0;">
+          <div class="room-player-name">${p.name} ${p.isHost ? '👑' : ''}</div>
+          <div class="room-player-seat">Koltuk ${(p.seatIndex ?? p.seat ?? 0) + 1}${p.isHost ? ' • Masa Sahibi' : ''}</div>
+        </div>
+      `;
+      row.appendChild(info);
+
+      if (networkManager.isHost && !p.isHost && p.clientId) {
+        const kickBtn = document.createElement('button');
+        kickBtn.type = 'button';
+        kickBtn.className = 'lobby-kick-btn';
+        kickBtn.textContent = '🚫 Oyundan At';
+        kickBtn.addEventListener('click', () => {
+          soundFx.playButtonClick();
+          this.kickRoomPlayer(p.clientId, p.name);
+        });
+        row.appendChild(kickBtn);
+      }
+
+      listEl.appendChild(row);
+    });
+  }
+
   showWelcomeScreen(preserveSelection = false) {
     this.welcomeVisible = true;
     this.hideActionPanel();
     this.dom.scoreboardPanel?.classList.add('hidden');
     this.dom.menuModal?.classList.add('hidden');
+    this.dom.roomPlayersModal?.classList.add('hidden');
     this.dom.welcomeXrPopover?.classList.add('hidden');
     if (this.dom.welcomeScreen) this.dom.welcomeScreen.classList.remove('hidden');
     if (this.dom.uiOverlay) this.dom.uiOverlay.classList.add('lobby-hidden');
     if (!preserveSelection) this.currentGameType = 'OKEY101';
     this.selectWelcomeGame(this.currentGameType);
+    this.scene?.setPausedForLobby?.(true);
+    this.syncHostControlsVisibility();
     this.syncAudioUI();
     this.syncMobileHandMode();
   }
@@ -2323,6 +2459,8 @@ class AppManager {
     this.dom.welcomeXrPopover?.classList.add('hidden');
     if (this.dom.welcomeScreen) this.dom.welcomeScreen.classList.add('hidden');
     if (this.dom.uiOverlay) this.dom.uiOverlay.classList.remove('lobby-hidden');
+    this.scene?.setPausedForLobby?.(false);
+    this.syncHostControlsVisibility();
     this.syncMobileHandMode();
   }
 
@@ -4253,6 +4391,8 @@ class AppManager {
     this.resetActiveEngine();
     this.hideGameOverModal();
     this.dom.scoreboardPanel?.classList.add('hidden');
+    this.dom.roomPlayersModal?.classList.add('hidden');
+    this.syncHostControlsVisibility();
     if (this.dom.hudStatus) this.dom.hudStatus.textContent = 'Masadan ayrıldınız';
     this.appendLog('🚪 Oyundan ayrıldınız.');
     this.showWelcomeScreen(true);

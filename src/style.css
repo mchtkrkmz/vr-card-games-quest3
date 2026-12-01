@@ -1606,15 +1606,18 @@ body, html {
     position: fixed;
     top: max(54px, calc(env(safe-area-inset-top) + 48px));
     right: max(10px, env(safe-area-inset-right));
-    width: min(290px, calc(100vw - 20px));
-    background: rgba(15, 23, 42, 0.96);
+    width: min(296px, calc(100vw - 20px));
+    max-height: calc(100dvh - 68px);
+    overflow-y: auto;
+    background: rgba(15, 23, 42, 0.98);
     border: 1.5px solid var(--border-gold);
     border-radius: 16px;
     padding: 10px;
     grid-template-columns: 1fr 1fr;
     gap: 8px;
-    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75);
-    backdrop-filter: blur(14px);
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.78);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
     z-index: 150;
   }
 
@@ -1625,8 +1628,24 @@ body, html {
   .secondary-controls .glass-btn {
     width: 100%;
     justify-content: center;
-    padding: 10px 8px;
-    font-size: 0.82rem;
+    padding: 9px 8px;
+    font-size: 0.8rem;
+  }
+
+  /* Disable expensive backdrop blur across mobile surfaces for smooth framerate */
+  .welcome-backdrop {
+    filter: none;
+    opacity: 0.36;
+  }
+
+  .mobile-hand-dock,
+  .game-info-bar,
+  .glass-btn,
+  .audio-popover,
+  .scoreboard-panel,
+  .modal-card {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
 
   .audio-popover {
@@ -1639,7 +1658,37 @@ body, html {
   .bottom-bar {
     justify-content: center;
     align-items: flex-end;
-    gap: 8px;
+    gap: 6px;
+    width: 100%;
+  }
+
+  /* Hide duplicated desktop rack/card controls on mobile (mobile-hand-dock handles them) */
+  #okey-rack-controls,
+  #batak-card-controls {
+    display: none !important;
+  }
+
+  .bottom-bar > .interactive {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    max-width: 100%;
+    justify-content: flex-start;
+    gap: 6px !important;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+    padding: 1px 2px;
+  }
+
+  .bottom-bar > .interactive::-webkit-scrollbar {
+    display: none;
+  }
+
+  .bottom-bar .glass-btn {
+    flex: 0 0 auto;
+    min-height: 32px;
+    padding: 5px 10px;
+    font-size: 0.76rem;
+    white-space: nowrap;
   }
 
   .log-box {
@@ -1738,6 +1787,110 @@ body, html {
   #btn-sound #sound-pct {
     display: none;
   }
+}
+
+@media (max-width: 420px) {
+  .top-bar {
+    gap: 4px;
+  }
+
+  .game-info-bar {
+    padding: 4px 7px;
+    gap: 6px;
+  }
+
+  .info-val,
+  .trump-val,
+  .status-banner {
+    font-size: 0.74rem;
+    max-width: 92px;
+  }
+
+  .glass-btn {
+    padding: 6px 8px;
+    font-size: 0.76rem;
+    min-height: 32px;
+  }
+
+  .welcome-container {
+    padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+    gap: 10px;
+  }
+
+  .welcome-games-grid {
+    gap: 8px;
+  }
+
+  .w-card-title {
+    font-size: 0.84rem;
+  }
+
+  .w-cta-btn {
+    min-height: 40px;
+    padding: 8px 12px;
+    font-size: 0.8rem;
+  }
+}
+
+/* Host Kick Player Controls (Lobby & Active Room Modal) */
+.room-players-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 55dvh;
+  overflow-y: auto;
+}
+
+.room-player-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 12px;
+}
+
+.room-player-info {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.room-player-name {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.room-player-seat {
+  font-size: 0.74rem;
+  color: #94a3b8;
+}
+
+.lobby-kick-btn {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 5px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(248, 113, 113, 0.7);
+  background: rgba(220, 38, 38, 0.85);
+  color: #ffffff;
+  font-size: 0.76rem;
+  font-weight: 800;
+  cursor: pointer;
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+
+.lobby-kick-btn:hover {
+  background: #dc2626;
+  transform: translateY(-1px);
 }
 
 @media (max-height: 500px) and (orientation: landscape) {
