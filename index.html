@@ -19,14 +19,243 @@
   <div id="canvas-container"></div>
   <canvas id="confetti-canvas"></canvas>
 
+  <!-- Tasarım A: Boğaz Terası & Gün Işığı Karşılama Ekranı -->
+  <div id="welcome-screen" class="welcome-screen interactive" role="dialog" aria-label="Korkmaz Masa Oyunları Ana Menü">
+    <div class="welcome-backdrop" style="background-image: url('./assets/env_bosphorus.jpg');" aria-hidden="true"></div>
+    <div class="welcome-sunlight-wash" aria-hidden="true"></div>
+    <div class="welcome-felt-horizon" aria-hidden="true"></div>
+
+    <div class="welcome-container">
+      <!-- Top Header -->
+      <header class="welcome-header">
+        <div class="welcome-brand">
+          <div class="welcome-logo-mark" aria-hidden="true">
+            <svg viewBox="0 0 64 56" width="54" height="48" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <g transform="translate(4 6) rotate(-10 18 22)">
+                <rect x="2" y="2" width="28" height="38" rx="6" fill="#FBF7EE" stroke="#2B2118" stroke-width="2.4"/>
+                <rect x="4" y="37" width="24" height="3" rx="1.5" fill="#DFD3BC"/>
+                <text x="16" y="21" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="16" fill="#C2591B">O</text>
+                <circle cx="16" cy="30" r="2.6" fill="#2B2118"/>
+              </g>
+              <g transform="translate(27 4) rotate(9 18 22)">
+                <rect x="2" y="2" width="28" height="38" rx="6" fill="#FFFFFF" stroke="#2B2118" stroke-width="2.4"/>
+                <path d="M16 12C16 12 8 20.2 8 24.8C8 27.6 10.2 29.4 12.6 29.4C14.1 29.4 15.1 28.6 15.6 27.7C15.5 29.8 14.7 31.6 13.3 32.8H18.7C17.3 31.6 16.5 29.8 16.4 27.7C16.9 28.6 17.9 29.4 19.4 29.4C21.8 29.4 24 27.6 24 24.8C24 20.2 16 12 16 12Z" fill="#1F242D"/>
+              </g>
+            </svg>
+          </div>
+          <div class="welcome-brand-text">
+            <span class="welcome-brand-title">KORKMAZ</span>
+            <span class="welcome-brand-sub">MASA OYUNLARI</span>
+          </div>
+        </div>
+
+        <div class="welcome-header-actions">
+          <button id="welcome-btn-profile" class="w-circle-btn" type="button" title="Profil & Üye Girişi" aria-label="Profil ve Giriş">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+              <path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9Zm0 2c-4.4 0-8 2.4-8 5.2V21h16v-1.8c0-2.8-3.6-5.2-8-5.2Z"/>
+            </svg>
+          </button>
+          <button id="welcome-btn-sound" class="w-circle-btn" type="button" title="Ses Aç / Kapat" aria-label="Sesi Aç veya Kapat">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor" aria-hidden="true">
+              <path d="M3 9v6h4l5 5V4L7 9H3Zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02ZM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77Z"/>
+            </svg>
+          </button>
+          <button id="welcome-btn-xr" class="w-circle-btn" type="button" title="VR / Mixed Reality Seçenekleri" aria-label="VR ve Mixed Reality">
+            <svg viewBox="0 0 24 24" width="23" height="23" fill="currentColor" aria-hidden="true">
+              <path d="M20 7H4C2.34 7 1 8.34 1 10v5c0 1.66 1.34 3 3 3h3.6c.93 0 1.79-.49 2.26-1.29l.96-1.63a1.35 1.35 0 0 1 2.36 0l.96 1.63c.47.8 1.33 1.29 2.26 1.29H20c1.66 0 3-1.34 3-3v-5c0-1.66-1.34-3-3-3ZM7.5 14a1.75 1.75 0 1 1 0-3.5 1.75 1.75 0 0 1 0 3.5Zm9 0a1.75 1.75 0 1 1 0-3.5 1.75 1.75 0 0 1 0 3.5Z"/>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- 4 Featured Game Cards -->
+      <main id="welcome-games-grid" class="welcome-games-grid">
+        <!-- 1. 101 OKEY -->
+        <button id="wcard-okey101" class="w-game-card selected" type="button" data-game="OKEY101">
+          <div class="w-card-art w-art-101">
+            <svg viewBox="0 0 240 210" class="w-card-svg" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="gArt101" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#C86D24"/>
+                  <stop offset="100%" stop-color="#9B470F"/>
+                </linearGradient>
+              </defs>
+              <rect width="240" height="210" rx="18" fill="url(#gArt101)"/>
+              <ellipse cx="120" cy="186" rx="88" ry="12" fill="rgba(45,18,4,0.28)"/>
+              <!-- Top arc tiles: 2, 5, 6, 7, 9, 12 -->
+              <g transform="translate(22 52) rotate(-18)"><rect width="30" height="44" rx="5" fill="#FBF7EE"/><text x="15" y="25" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="18" fill="#B91C1C">2</text><circle cx="15" cy="35" r="2.2" fill="#D97706"/></g>
+              <g transform="translate(55 41) rotate(-11)"><rect width="30" height="44" rx="5" fill="#FBF7EE"/><text x="15" y="25" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="18" fill="#0F766E">5</text><circle cx="15" cy="35" r="2.2" fill="#1E293B"/></g>
+              <g transform="translate(90 35) rotate(-3)"><rect width="30" height="44" rx="5" fill="#FBF7EE"/><text x="15" y="25" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="18" fill="#DC2626">6</text><circle cx="15" cy="35" r="2.2" fill="#DC2626"/></g>
+              <g transform="translate(125 36) rotate(4)"><rect width="30" height="44" rx="5" fill="#FBF7EE"/><text x="15" y="25" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="18" fill="#1D4ED8">7</text><circle cx="15" cy="35" r="2.2" fill="#1D4ED8"/></g>
+              <g transform="translate(159 42) rotate(11)"><rect width="30" height="44" rx="5" fill="#FBF7EE"/><text x="15" y="25" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="18" fill="#B45309">9</text><circle cx="15" cy="35" r="2.2" fill="#D97706"/></g>
+              <g transform="translate(192 52) rotate(18)"><rect width="30" height="44" rx="5" fill="#FBF7EE"/><text x="15" y="25" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="16" fill="#0F766E">12</text><circle cx="15" cy="35" r="2.2" fill="#1E293B"/></g>
+              <!-- Lower tiles -->
+              <g transform="translate(46 112) rotate(-14)"><rect width="32" height="46" rx="5" fill="#FFFFFF"/><rect x="1" y="42" width="30" height="4" rx="2" fill="#DDD2BC"/><text x="16" y="26" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="19" fill="#B45309">5</text><circle cx="16" cy="36" r="2.3" fill="#B45309"/></g>
+              <g transform="translate(82 104) rotate(-5)"><rect width="32" height="46" rx="5" fill="#FFFFFF"/><rect x="1" y="42" width="30" height="4" rx="2" fill="#DDD2BC"/><text x="16" y="26" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="19" fill="#0F766E">6</text><circle cx="16" cy="36" r="2.3" fill="#1E293B"/></g>
+              <g transform="translate(120 98) rotate(5)"><rect width="32" height="46" rx="5" fill="#FFFFFF"/><rect x="1" y="42" width="30" height="4" rx="2" fill="#DDD2BC"/><text x="16" y="26" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="19" fill="#D97706">9</text><circle cx="16" cy="36" r="2.3" fill="#D97706"/></g>
+              <g transform="translate(162 110) rotate(13)"><rect width="32" height="46" rx="5" fill="#FFFFFF"/><rect x="1" y="42" width="30" height="4" rx="2" fill="#DDD2BC"/><text x="16" y="26" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="19" fill="#B91C1C">8</text><circle cx="16" cy="36" r="2.3" fill="#B91C1C"/></g>
+              <g transform="translate(110 148) rotate(-8)"><rect width="38" height="28" rx="5" fill="#FFFFFF"/><text x="19" y="19" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="16" fill="#B91C1C">11</text></g>
+            </svg>
+          </div>
+          <span class="w-card-title">101 OKEY</span>
+        </button>
+
+        <!-- 2. KLASİK OKEY -->
+        <button id="wcard-okey" class="w-game-card" type="button" data-game="OKEY">
+          <div class="w-card-art w-art-okey">
+            <svg viewBox="0 0 240 210" class="w-card-svg" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="gArtOkey" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#137949"/>
+                  <stop offset="100%" stop-color="#094A2D"/>
+                </linearGradient>
+                <linearGradient id="gOak" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="#C98A42"/>
+                  <stop offset="100%" stop-color="#7B4817"/>
+                </linearGradient>
+              </defs>
+              <rect width="240" height="210" rx="18" fill="url(#gArtOkey)"/>
+              <ellipse cx="122" cy="170" rx="86" ry="18" fill="rgba(4,24,14,0.35)"/>
+              <!-- Angled Honey-Oak Istaka Rack -->
+              <g transform="translate(18 42) rotate(-14 100 68)">
+                <path d="M12 72 L198 62 L208 118 L18 130 Z" fill="url(#gOak)" stroke="#5B330D" stroke-width="2"/>
+                <path d="M16 116 L208 104 L208 118 L18 130 Z" fill="#683B11"/>
+                <!-- Upper row tiles: 1 2 3 | 4 5 6 -->
+                <g transform="translate(26 24)"><rect width="22" height="36" rx="3.5" fill="#FBF7EE"/><text x="11" y="21" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="15" fill="#B91C1C">1</text><circle cx="11" cy="29" r="1.8" fill="#B91C1C"/></g>
+                <g transform="translate(50 23)"><rect width="22" height="36" rx="3.5" fill="#FBF7EE"/><text x="11" y="21" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="15" fill="#B91C1C">2</text><circle cx="11" cy="29" r="1.8" fill="#B91C1C"/></g>
+                <g transform="translate(74 22)"><rect width="22" height="36" rx="3.5" fill="#FBF7EE"/><text x="11" y="21" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="15" fill="#B91C1C">3</text><circle cx="11" cy="29" r="1.8" fill="#B91C1C"/></g>
+                <g transform="translate(110 20)"><rect width="22" height="36" rx="3.5" fill="#FBF7EE"/><text x="11" y="21" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="15" fill="#1E293B">4</text><circle cx="11" cy="29" r="1.8" fill="#1E293B"/></g>
+                <g transform="translate(134 19)"><rect width="22" height="36" rx="3.5" fill="#FBF7EE"/><text x="11" y="21" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="15" fill="#1D4ED8">5</text><circle cx="11" cy="29" r="1.8" fill="#1D4ED8"/></g>
+                <g transform="translate(158 18)"><rect width="22" height="36" rx="3.5" fill="#FBF7EE"/><text x="11" y="21" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="15" fill="#0F766E">6</text><circle cx="11" cy="29" r="1.8" fill="#0F766E"/></g>
+                <!-- Lower row tiles: 1 3 5 7 10 -->
+                <g transform="translate(24 72)"><rect width="22" height="36" rx="3.5" fill="#FBF7EE"/><text x="11" y="21" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="15" fill="#D97706">1</text><circle cx="11" cy="29" r="1.8" fill="#D97706"/></g>
+                <g transform="translate(48 71)"><rect width="22" height="36" rx="3.5" fill="#FBF7EE"/><text x="11" y="21" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="15" fill="#D97706">3</text><circle cx="11" cy="29" r="1.8" fill="#D97706"/></g>
+                <g transform="translate(72 70)"><rect width="22" height="36" rx="3.5" fill="#FBF7EE"/><text x="11" y="21" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="15" fill="#0F766E">5</text><circle cx="11" cy="29" r="1.8" fill="#0F766E"/></g>
+                <g transform="translate(96 69)"><rect width="22" height="36" rx="3.5" fill="#FBF7EE"/><text x="11" y="21" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="15" fill="#1E293B">7</text><circle cx="11" cy="29" r="1.8" fill="#1E293B"/></g>
+                <g transform="translate(120 68)"><rect width="22" height="36" rx="3.5" fill="#FBF7EE"/><text x="11" y="21" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="14" fill="#B91C1C">10</text><circle cx="11" cy="29" r="1.8" fill="#B91C1C"/></g>
+              </g>
+            </svg>
+          </div>
+          <span class="w-card-title">KLASİK OKEY</span>
+        </button>
+
+        <!-- 3. İHALELİ BATAK -->
+        <button id="wcard-batak" class="w-game-card" type="button" data-game="BATAK">
+          <div class="w-card-art w-art-batak">
+            <svg viewBox="0 0 240 210" class="w-card-svg" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="gArtBatak" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#1E52A6"/>
+                  <stop offset="100%" stop-color="#102C61"/>
+                </linearGradient>
+              </defs>
+              <rect width="240" height="210" rx="18" fill="url(#gArtBatak)"/>
+              <ellipse cx="120" cy="176" rx="74" ry="14" fill="rgba(7,17,41,0.4)"/>
+              <!-- Fanned Cards: K Q J 10 A♠ -->
+              <g transform="translate(46 46) rotate(-20 34 55)"><rect width="68" height="104" rx="8" fill="#FBF9F4" stroke="#CBD5E1" stroke-width="1.5"/><text x="10" y="22" font-family="Montserrat, sans-serif" font-weight="800" font-size="16" fill="#1E293B">K</text><text x="11" y="37" font-size="13" fill="#DC2626">♥</text></g>
+              <g transform="translate(64 40) rotate(-11 34 55)"><rect width="68" height="104" rx="8" fill="#FDFBF7" stroke="#CBD5E1" stroke-width="1.5"/><text x="10" y="22" font-family="Montserrat, sans-serif" font-weight="800" font-size="16" fill="#DC2626">Q</text><text x="11" y="37" font-size="13" fill="#DC2626">♦</text></g>
+              <g transform="translate(82 37) rotate(-2 34 55)"><rect width="68" height="104" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/><text x="10" y="22" font-family="Montserrat, sans-serif" font-weight="800" font-size="16" fill="#1E293B">J</text><text x="11" y="37" font-size="13" fill="#1E293B">♣</text></g>
+              <g transform="translate(100 39) rotate(7 34 55)"><rect width="68" height="104" rx="8" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/><text x="7" y="22" font-family="Montserrat, sans-serif" font-weight="800" font-size="15" fill="#1E293B">10</text><text x="11" y="37" font-size="13" fill="#1E293B">♣</text></g>
+              <g transform="translate(118 46) rotate(16 38 58)">
+                <rect width="76" height="114" rx="9" fill="#FFFFFF" stroke="#94A3B8" stroke-width="1.5"/>
+                <text x="11" y="24" font-family="Montserrat, sans-serif" font-weight="800" font-size="18" fill="#111827">A</text>
+                <text x="12" y="39" font-size="14" fill="#111827">♠</text>
+                <path d="M38 41C38 41 21 57.5 21 67C21 72.5 25.5 76 30.2 76C33.4 76 35.6 74.4 36.8 72.5C36.6 76.7 35 80.5 32 83H44C41 80.5 39.4 76.7 39.2 72.5C40.4 74.4 42.6 76 45.8 76C50.5 76 55 72.5 55 67C55 57.5 38 41 38 41Z" fill="#111827"/>
+                <text x="65" y="102" text-anchor="end" font-family="Montserrat, sans-serif" font-weight="800" font-size="18" fill="#111827" transform="rotate(180 58 95)">A</text>
+              </g>
+            </svg>
+          </div>
+          <span class="w-card-title">İHALELİ BATAK</span>
+        </button>
+
+        <!-- 4. PİŞTİ -->
+        <button id="wcard-pisti" class="w-game-card" type="button" data-game="PISTI">
+          <div class="w-card-art w-art-pisti">
+            <svg viewBox="0 0 240 210" class="w-card-svg" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="gArtPisti" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0%" stop-color="#BA1636"/>
+                  <stop offset="100%" stop-color="#7D0A20"/>
+                </linearGradient>
+              </defs>
+              <rect width="240" height="210" rx="18" fill="url(#gArtPisti)"/>
+              <ellipse cx="120" cy="176" rx="74" ry="14" fill="rgba(50,4,14,0.38)"/>
+              <!-- Left Card: Jack of Spades -->
+              <g transform="translate(46 42) rotate(-13 42 62)">
+                <rect width="82" height="122" rx="9" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+                <text x="11" y="25" font-family="Montserrat, sans-serif" font-weight="800" font-size="18" fill="#111827">J</text>
+                <text x="11" y="42" font-size="15" fill="#111827">♠</text>
+                <rect x="24" y="24" width="38" height="74" rx="4" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.2"/>
+                <circle cx="43" cy="50" r="11" fill="#F59E0B"/>
+                <path d="M31 44 L43 34 L55 44 Z" fill="#1E3A8A"/>
+                <path d="M29 66 L57 66 L53 94 L33 94 Z" fill="#B91C1C"/>
+              </g>
+              <!-- Right Card: Ace of Diamonds -->
+              <g transform="translate(106 42) rotate(13 42 62)">
+                <rect width="82" height="122" rx="9" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
+                <text x="11" y="25" font-family="Montserrat, sans-serif" font-weight="800" font-size="18" fill="#DC2626">A</text>
+                <text x="11" y="42" font-size="15" fill="#DC2626">♦</text>
+                <path d="M41 43 L56 61 L41 79 L26 61 Z" fill="#DC2626"/>
+                <text x="71" y="109" text-anchor="end" font-family="Montserrat, sans-serif" font-weight="800" font-size="18" fill="#DC2626" transform="rotate(180 65 103)">A</text>
+              </g>
+            </svg>
+          </div>
+          <span class="w-card-title">PİŞTİ</span>
+        </button>
+      </main>
+
+      <!-- Bottom Action Buttons + XR Switcher Popover -->
+      <footer class="welcome-footer">
+        <div id="welcome-xr-popover" class="welcome-xr-popover hidden">
+          <div class="w-xr-pop-title">VR / Mixed Reality Modu Seçin</div>
+          <div class="w-xr-pop-row">
+            <button id="welcome-launch-mr" class="w-xr-opt mr" type="button">
+              <span>🧿 Mixed Reality</span>
+              <small>Gerçek odanda masa</small>
+            </button>
+            <button id="welcome-launch-vr" class="w-xr-opt vr" type="button">
+              <span>🥽 Quest 3 VR</span>
+              <small>Tam 3D Kıraathane</small>
+            </button>
+          </div>
+        </div>
+
+        <div class="welcome-actions">
+          <button id="welcome-btn-solo" class="w-cta-btn emerald" type="button">Tek Kişilik Oyna</button>
+          <button id="welcome-btn-multi" class="w-cta-btn gold" type="button">Arkadaşlarla Masa Kur</button>
+          <button id="welcome-btn-xr-pill" class="w-cta-btn ivory" type="button">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+              <path d="M20 7H4C2.34 7 1 8.34 1 10v5c0 1.66 1.34 3 3 3h3.6c.93 0 1.79-.49 2.26-1.29l.96-1.63a1.35 1.35 0 0 1 2.36 0l.96 1.63c.47.8 1.33 1.29 2.26 1.29H20c1.66 0 3-1.34 3-3v-5c0-1.66-1.34-3-3-3ZM7.5 14a1.75 1.75 0 1 1 0-3.5 1.75 1.75 0 0 1 0 3.5Zm9 0a1.75 1.75 0 1 1 0-3.5 1.75 1.75 0 0 1 0 3.5Z"/>
+            </svg>
+            <span>VR / Mixed Reality</span>
+          </button>
+        </div>
+      </footer>
+    </div>
+  </div>
+
   <!-- 2D Screen Overlay HUD -->
-  <div id="ui-overlay">
+  <div id="ui-overlay" class="lobby-hidden">
     <!-- Top Bar -->
     <div class="top-bar">
-      <div class="brand-badge interactive">
-        <h1>KORKMAZ VR KIRAATHANE</h1>
-        <span class="badge-tag">QUEST 3 VR</span>
-      </div>
+      <button id="btn-home-logo" class="brand-badge interactive" type="button" title="Ana Menüye Dön">
+        <span class="brand-mini-svg" aria-hidden="true">
+          <svg viewBox="0 0 40 34" width="32" height="28" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <g transform="translate(2 3) rotate(-10 10 14)">
+              <rect x="1" y="1" width="17" height="24" rx="4" fill="#FBF7EE" stroke="#2B2118" stroke-width="1.6"/>
+              <text x="9.5" y="15" text-anchor="middle" font-family="Montserrat, sans-serif" font-weight="800" font-size="11" fill="#C2591B">O</text>
+            </g>
+            <g transform="translate(17 2) rotate(9 10 14)">
+              <rect x="1" y="1" width="17" height="24" rx="4" fill="#FFFFFF" stroke="#2B2118" stroke-width="1.6"/>
+              <path d="M9.5 7C9.5 7 4.5 12 4.5 15C4.5 16.8 5.9 18 7.4 18C8.3 18 9 17.5 9.3 16.9C9.2 18.2 8.7 19.3 7.8 20H11.2C10.3 19.3 9.8 18.2 9.7 16.9C10 17.5 10.7 18 11.6 18C13.1 18 14.5 16.8 14.5 15C14.5 12 9.5 7 9.5 7Z" fill="#1F242D"/>
+            </g>
+          </svg>
+        </span>
+        <div class="brand-copy">
+          <h1>KORKMAZ</h1>
+          <span class="badge-tag">MASA OYUNLARI</span>
+        </div>
+      </button>
 
       <!-- Center Game Status Bar -->
       <div class="game-info-bar interactive">

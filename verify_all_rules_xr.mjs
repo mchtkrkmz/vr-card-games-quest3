@@ -211,14 +211,23 @@ for (const sym of [
 
 const mainJs = fs.readFileSync(path.join(ROOT, 'src/main.js'), 'utf8');
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+const css = fs.readFileSync(path.join(ROOT, 'src/style.css'), 'utf8');
 const sw = fs.readFileSync(path.join(ROOT, 'public/sw.js'), 'utf8');
 
 assert(html.includes('id="mobile-action-bar"'), 'mobile-action-bar missing in index.html');
 assert(html.includes('id="btn-open-101"'), 'btn-open-101 missing in index.html');
 assert(html.includes('id="btn-open-pairs"'), 'btn-open-pairs missing in index.html');
 assert(html.includes('id="btn-gosterge"'), 'btn-gosterge missing in index.html');
+assert(html.includes('id="welcome-screen"'), 'welcome-screen missing in index.html');
+for (const wId of ['wcard-okey101', 'wcard-okey', 'wcard-batak', 'wcard-pisti', 'welcome-btn-solo', 'welcome-btn-multi', 'welcome-btn-xr-pill']) {
+  assert(html.includes(`id="${wId}"`), `${wId} missing in index.html`);
+}
+assert(css.includes('Plus Jakarta Sans') && css.includes('Montserrat'), 'Modern studio fonts missing in style.css');
+assert(css.includes('.welcome-screen'), '.welcome-screen styles missing in style.css');
 assert(mainJs.includes('syncOkeyVRButtons'), 'syncOkeyVRButtons missing in main.js');
 assert(mainJs.includes('getIllegalCardReason'), 'getIllegalCardReason missing in main.js');
-assert(sw.includes('vr-kiraathane-v16'), 'Service worker cache must be bumped to v16');
+assert(mainJs.includes('showWelcomeScreen') && mainJs.includes('hideWelcomeScreen'), 'Welcome screen lifecycle methods missing in main.js');
+assert(mainJs.includes('this.showWelcomeScreen(true)'), 'App init must open welcome screen instead of jumping straight into Batak');
+assert(sw.includes('vr-kiraathane-v17'), 'Service worker cache must be bumped to v17');
 
 console.log('ALL GAME RULES, ACOUSTICS, HAND TRACKING & VR/MR/MOBILE CHECKS PASSED!');

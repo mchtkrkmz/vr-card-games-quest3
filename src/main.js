@@ -52,20 +52,37 @@ function getSuitSvg(suitId, className = '') {
 class AppManager {
   constructor() {
     this.scene = null;
-    this.currentGameType = 'BATAK'; // 'BATAK', 'PISTI', 'OKEY', 'OKEY101'
+    this.currentGameType = 'OKEY101'; // 'OKEY101', 'OKEY', 'BATAK', 'PISTI'
     this.gameEngine = null;
+    this.welcomeVisible = true;
     this.aiEnabled = false;
     this.currentAdvice = null;
 
     // Multiplayer State
     this.selectedCreateAvatar = 'dayi';
     this.selectedJoinAvatar = 'hayrettin';
-    this.selectedCreateGame = 'BATAK';
+    this.selectedCreateGame = 'OKEY101';
     this.selectedCreateCount = 4;
 
     // DOM Elements
     this.dom = {
       container: document.getElementById('canvas-container'),
+      uiOverlay: document.getElementById('ui-overlay'),
+      welcomeScreen: document.getElementById('welcome-screen'),
+      btnHomeLogo: document.getElementById('btn-home-logo'),
+      welcomeBtnProfile: document.getElementById('welcome-btn-profile'),
+      welcomeBtnSound: document.getElementById('welcome-btn-sound'),
+      welcomeBtnXr: document.getElementById('welcome-btn-xr'),
+      welcomeBtnSolo: document.getElementById('welcome-btn-solo'),
+      welcomeBtnMulti: document.getElementById('welcome-btn-multi'),
+      welcomeBtnXrPill: document.getElementById('welcome-btn-xr-pill'),
+      welcomeXrPopover: document.getElementById('welcome-xr-popover'),
+      welcomeLaunchMr: document.getElementById('welcome-launch-mr'),
+      welcomeLaunchVr: document.getElementById('welcome-launch-vr'),
+      wcardOkey101: document.getElementById('wcard-okey101'),
+      wcardOkey: document.getElementById('wcard-okey'),
+      wcardBatak: document.getElementById('wcard-batak'),
+      wcardPisti: document.getElementById('wcard-pisti'),
       hudGameName: document.getElementById('hud-game-name'),
       hudTrump: document.getElementById('hud-trump'),
       trumpContainer: document.getElementById('trump-info-container'),
@@ -310,7 +327,7 @@ class AppManager {
   renderMobileHandDock() {
     const dock = this.dom.mobileHandDock;
     if (!dock) return;
-    if (!this.isMobileHandMode() || !this.gameEngine) {
+    if (!this.isMobileHandMode() || !this.gameEngine || this.welcomeVisible) {
       dock.style.display = 'none';
       return;
     }
@@ -822,7 +839,7 @@ class AppManager {
       }
     }).catch(() => {});
 
-    this.startBatakGame();
+    this.showWelcomeScreen(true);
     window.addEventListener('resize', () => this.syncMobileHandMode());
     window.addEventListener('orientationchange', () => setTimeout(() => this.syncMobileHandMode(), 180));
     this.syncMobileHandMode();
@@ -859,6 +876,9 @@ class AppManager {
     }
     if (this.dom.soundPct) {
       this.dom.soundPct.textContent = spMuted ? 'Sessiz' : `${spPct}%`;
+    }
+    if (this.dom.welcomeBtnSound) {
+      this.dom.welcomeBtnSound.classList.toggle('muted', spMuted || spPct === 0);
     }
     if (this.dom.btnToggleSpeakerMute) {
       this.dom.btnToggleSpeakerMute.textContent = spMuted ? 'Sessiz' : 'Açık';
@@ -1239,13 +1259,108 @@ class AppManager {
     this.dom.btnGameOverMenu?.addEventListener('click', () => {
       soundFx.playButtonClick();
       this.hideGameOverModal();
-      this.dom.menuModal.classList.remove('hidden');
+      this.showWelcomeScreen(true);
+    });
+
+    // Welcome Screen (Tasarım A — Boğaz Terası) Actions
+    const selectWelcomeGame = (type) => {
+      soundFx.playButtonClick();
+      this.selectWelcomeGame(type);
+    };
+    const attachWelcomeCard = (el, type) => {
+      if (!el) return;
+      el.addEventListener('click', () => selectWelcomeGame(type));
+      el.addEventListener('dblclick', () => {
+        this.selectWelcomeGame(type);
+        networkManager.disconnect();
+        this.hideWelcomeScreen();
+        this.startActiveGameMode();
+      });
+    };
+    attachWelcomeCard(this.dom.wcardOkey101, 'OKEY101');
+    attachWelcomeCard(this.dom.wcardOkey, 'OKEY');
+    attachWelcomeCard(this.dom.wcardBatak, 'BATAK');
+    attachWelcomeCard(this.dom.wcardPisti, 'PISTI');
+
+    this.dom.welcomeBtnSolo?.addEventListener('click', () => {
+      soundFx.unlockAudio();
+      soundFx.playButtonClick();
+      networkManager.disconnect();
+      this.hideWelcomeScreen();
+      this.startActiveGameMode();
+    });
+
+    this.dom.welcomeBtnMulti?.addEventListener('click', () => {
+      soundFx.unlockAudio();
+      soundFx.playButtonClick();
+      this.selectedCreateGame = this.currentGameType || 'OKEY101';
+      document.querySelectorAll('.mp-choice-btn[data-game]').forEach((b) => {
+        b.classList.toggle('selected', b.dataset.game === this.selectedCreateGame);
+      });
+      this.dom.btnMultiplayer?.click();
+    });
+
+    this.dom.welcomeBtnProfile?.addEventListener('click', () => {
+      soundFx.playButtonClick();
+      this.openAuthModal();
+    });
+
+    this.dom.welcomeBtnSound?.addEventListener('click', () => {
+      soundFx.unlockAudio();
+      soundFx.playButtonClick();
+      this.toggleSpeakerMute();
+    });
+
+    const toggleWelcomeXrPopover = (e) => {
+      e.stopPropagation();
+      soundFx.playButtonClick();
+      this.dom.welcomeXrPopover?.classList.toggle('hidden');
+    };
+    this.dom.welcomeBtnXr?.addEventListener('click', toggleWelcomeXrPopover);
+    this.dom.welcomeBtnXrPill?.addEventListener('click', toggleWelcomeXrPopover);
+
+    document.addEventListener('click', (e) => {
+      if (this.dom.welcomeXrPopover && !this.dom.welcomeXrPopover.classList.contains('hidden')) {
+        if (!e.target.closest('#welcome-xr-popover')) {
+          this.dom.welcomeXrPopover.classList.add('hidden');
+        }
+      }
+    });
+
+    const launchWelcomeXR = async (mode) => {
+      soundFx.unlockAudio();
+      soundFx.playButtonClick();
+      this.dom.welcomeXrPopover?.classList.add('hidden');
+      if (!this.gameEngine) {
+        networkManager.disconnect();
+        this.hideWelcomeScreen();
+        this.startActiveGameMode();
+      } else {
+        this.hideWelcomeScreen();
+      }
+      if (!this.scene?.enterXRSession) return;
+      const res = await this.scene.enterXRSession(mode);
+      if (!res?.ok) {
+        alert(
+          res?.message ||
+            (mode === 'immersive-ar'
+              ? 'Mixed Reality (Passthrough) bu tarayıcıda desteklenmiyor. Meta Quest 3 tarayıcısından HTTPS ile bağlanın.'
+              : 'WebXR VR modu bu tarayıcıda desteklenmiyor.')
+        );
+      }
+    };
+    this.dom.welcomeLaunchMr?.addEventListener('click', () => launchWelcomeXR('immersive-ar'));
+    this.dom.welcomeLaunchVr?.addEventListener('click', () => launchWelcomeXR('immersive-vr'));
+
+    this.dom.btnHomeLogo?.addEventListener('click', () => {
+      soundFx.playButtonClick();
+      this.leaveCurrentGame(false);
     });
 
     // Single Player Menu
     this.dom.btnMenu.addEventListener('click', () => {
       soundFx.playButtonClick();
-      this.dom.menuModal.classList.remove('hidden');
+      this.showWelcomeScreen(true);
     });
     this.dom.btnCloseMenu.addEventListener('click', () => {
       soundFx.playButtonClick();
@@ -1762,6 +1877,7 @@ class AppManager {
 
   // --- GUEST INITIALIZES LOCAL VIEW BEFORE RECEIVING FIRST SNAPSHOT ---
   prepareGuestGameView(gameType) {
+    this.hideWelcomeScreen();
     this.resetActiveEngine();
     this.currentGameType = gameType;
     this.scene.setGameModeView(gameType);
@@ -2167,7 +2283,51 @@ class AppManager {
     }
   }
 
+  selectWelcomeGame(type) {
+    this.currentGameType = type || 'OKEY101';
+    const cardMap = {
+      OKEY101: this.dom.wcardOkey101,
+      OKEY: this.dom.wcardOkey,
+      BATAK: this.dom.wcardBatak,
+      PISTI: this.dom.wcardPisti,
+    };
+    Object.values(cardMap).forEach((el) => el?.classList.remove('selected'));
+    cardMap[this.currentGameType]?.classList.add('selected');
+
+    const menuMap = {
+      BATAK: this.dom.optBatak,
+      OKEY101: this.dom.optOkey101,
+      OKEY: this.dom.optOkey,
+      PISTI: this.dom.optPisti,
+    };
+    Object.values(menuMap).forEach((el) => el?.classList.remove('selected'));
+    menuMap[this.currentGameType]?.classList.add('selected');
+  }
+
+  showWelcomeScreen(preserveSelection = false) {
+    this.welcomeVisible = true;
+    this.hideActionPanel();
+    this.dom.scoreboardPanel?.classList.add('hidden');
+    this.dom.menuModal?.classList.add('hidden');
+    this.dom.welcomeXrPopover?.classList.add('hidden');
+    if (this.dom.welcomeScreen) this.dom.welcomeScreen.classList.remove('hidden');
+    if (this.dom.uiOverlay) this.dom.uiOverlay.classList.add('lobby-hidden');
+    if (!preserveSelection) this.currentGameType = 'OKEY101';
+    this.selectWelcomeGame(this.currentGameType);
+    this.syncAudioUI();
+    this.syncMobileHandMode();
+  }
+
+  hideWelcomeScreen() {
+    this.welcomeVisible = false;
+    this.dom.welcomeXrPopover?.classList.add('hidden');
+    if (this.dom.welcomeScreen) this.dom.welcomeScreen.classList.add('hidden');
+    if (this.dom.uiOverlay) this.dom.uiOverlay.classList.remove('lobby-hidden');
+    this.syncMobileHandMode();
+  }
+
   startActiveGameMode() {
+    this.hideWelcomeScreen();
     this.hideGameOverModal();
     if (this.currentGameType === 'BATAK') this.startBatakGame();
     else if (this.currentGameType === 'OKEY101') this.startOkey101Game();
@@ -4095,7 +4255,7 @@ class AppManager {
     this.dom.scoreboardPanel?.classList.add('hidden');
     if (this.dom.hudStatus) this.dom.hudStatus.textContent = 'Masadan ayrıldınız';
     this.appendLog('🚪 Oyundan ayrıldınız.');
-    this.dom.menuModal?.classList.remove('hidden');
+    this.showWelcomeScreen(true);
   }
 
   renderScoreboard() {
